@@ -1,4 +1,4 @@
-name = "golden-nova"
+name = "goldennova"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 # kada deploy ya goge variables da ka saka a dashboard (SUPER_ADMIN_IDS)
@@ -21,9 +21,6 @@ database_id = "f4da2717-669a-4645-be0a-9c5ef18c5f32"
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "goldennova-media"
-
-[triggers]
-crons = ["*/5 * * * *"]
 
 [observability]
 enabled = true
