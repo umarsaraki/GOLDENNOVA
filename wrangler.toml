@@ -1,0 +1,34 @@
+name = "golden-nova"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+# kada deploy ya goge variables da ka saka a dashboard (SUPER_ADMIN_IDS)
+keep_vars = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Workers AI (ana cajin Cloudflare account)
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "goldennova"
+database_id = "f4da2717-669a-4645-be0a-9c5ef18c5f32"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "goldennova-media"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true
+
+# A Cloudflare dashboard > Worker > Settings > Variables and Secrets:
+#   SUPER_ADMIN_IDS  (Text)    Telegram ID naka
+#   BOT_TOKEN        (Secret)  token daga @BotFather
+# Duk sauran keys: Admin > API Keys a cikin app.
