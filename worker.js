@@ -1678,7 +1678,7 @@ async function refund(env, job, reason) {
   } catch (e) { console.error(e); }
 }
 async function sweepJobs(env) {
-  for (const j of await all(env.DB, "SELECT j.id,j.user_id,j.cost,j.created_at<datetime('now','-30 minutes') old,u.provider_ref FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.status='processing' AND j.created_at<datetime('now','-2 minutes') ORDER BY j.created_at LIMIT 2")) {
+  for (const j of await all(env.DB, "SELECT j.id,j.user_id,j.cost,j.created_at<datetime('now','-30 minutes') old,u.provider_ref FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.status='processing' AND j.created_at<datetime('now','-2 minutes') ORDER BY j.created_at LIMIT 1")) {
     if (j.provider_ref) await svPoll(env, j);
     if (j.old || !j.provider_ref && (await one(env.DB, "SELECT 1 x FROM generation_jobs WHERE id=? AND created_at<datetime('now','-10 minutes')", j.id))) await refund(env, j, 'timed_out');
   }
@@ -2544,8 +2544,18 @@ async function admin(request, env, user, parts) {
 
 // ===== index =====
 
+// Babu cron (free plan yana da iyakar 5): idan an bude app, ana yin aikin baya daya a kowane minti 5
+const TASKS = [sweepJobs, reconcile, processJobs];
+async function tick(env) {
+  const slot = Math.floor(Date.now() / 300000);
+  await run(env.DB, "INSERT OR IGNORE INTO app_settings(key,value) VALUES('tick','0')");
+  if (!(await run(env.DB, "UPDATE app_settings SET value=?1 WHERE key='tick' AND CAST(value AS INTEGER)<CAST(?1 AS INTEGER)", String(slot))).meta.changes) return;
+  await sendDue(env);
+  await TASKS[slot % 3](env);
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
@@ -2559,7 +2569,11 @@ export default {
       if (parts[0] === 'statement' && request.method === 'GET') return await statementDownload(env, new URL(request.url));
       if (parts[0] === 'pay' && parts[1] === 'return') return new Response('<meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>Payment submitted</h2><p>Return to GOLDENNOVA in Telegram. Your wallet updates after we verify the payment.</p>', { headers: { 'content-type': 'text/html' } });
       await rateLimit(env.DB, `ip:${request.headers.get('cf-connecting-ip') || 'local'}`, 300);
-      if (parts[0] === 'config' && request.method === 'GET') return await publicConfig(env);
+      if (parts[0] === 'config' && request.method === 'GET') {
+        const res = await publicConfig(env);
+        ctx?.waitUntil(tick(env).catch((e) => console.error(e)));
+        return res;
+      }
       if (parts[0] === 'report' && request.method === 'GET') return await reportDownload(env, new URL(request.url));
       if (parts[0] === 'device-request' && request.method === 'POST') return await deviceRequest(request, env);
       const user = await authenticate(request, env);
@@ -2602,9 +2616,9 @@ export default {
       return json({ error: 'server_error' }, 500);
     }
   },
-  // Workers Free: aiki daya kawai a kowane cron, don kada a wuce iyaka
+  // Ana amfani da shi ne kawai idan an sake saka cron trigger daga baya
   async scheduled(event, env, ctx) {
-    const task = [sweepJobs, reconcile, processJobs][Math.floor((event?.scheduledTime ?? Date.now()) / 300000) % 3];
+    const task = TASKS[Math.floor((event?.scheduledTime ?? Date.now()) / 300000) % 3];
     ctx.waitUntil(ensureSchema(env.DB).then(() => kyEnv(env)).then(async (e) => { await sendDue(e); await task(e); }).catch((e) => { if (e.code !== 'initializing') throw e; }));
   },
 };
