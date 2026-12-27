@@ -1,3 +1,75 @@
+# GOLDENNOVA 0.9.0: yadda za a saita
+
+## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
+```
+wrangler.toml
+worker.js
+package.json
+README.md
+public/
+  index.html     <-- DOLE ya kasance cikin folder "public"
+```
+Idan index.html ya shiga waje (ba cikin public ba), app din zai ci gaba da nuna tsoho.
+Akan GitHub: bude folder `public`, Add file > Upload files, sannan Commit. Cloudflare zai yi deploy da kansa.
+
+## 2. Tabbatar sabon ya hau
+Bude a browser: https://goldennova.umarsaraki96.workers.dev/api/version
+Dole ya nuna "ok": true da 0.9.0 a duka biyun.
+- index_html = "old": index.html bai shiga public/ ba.
+- not_found ko auth_required: worker.js bai hau ba (duba Deployments a Cloudflare).
+Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v0.9.0.
+
+## 3. Saita (sau daya)
+1. Cloudflare > Variables and Secrets: SUPER_ADMIN_IDS, BOT_TOKEN.
+2. Tura /start wa bot dinka.
+3. Admin (Home > Admin) > API Keys: GEMINI_API_KEY, REPLICATE_API_TOKEN.
+4. Admin > AI Services: kunna kayan da kake so, ka gwada kowanne.
+5. Admin > Stars packages: saka farashin credits.
+6. Admin > Jobs & Shop: saka aiki ko kaya, sannan package.
+7. Admin > Games & Rewards: kyaututtuka da tambayoyi.
+8. Admin > Ads: Create campaign > format popup > hoto > Save > bude shi > Publish now.
+   Mutum yana ganin popup sau 3 a rana, da tazarar minti 30. Canza "min gap" idan kana gwaji.
+
+## AI Chat (sabo a 0.8.0, mataki na 1)
+- **Free** (ON): Cloudflare Workers AI `@cf/openai/gpt-oss-20b`. Ba ya bukatar key. Sakonni 10 ga mutum, 150 ga kowa a rana. Kyautar Cloudflare (neurons 10,000 a rana) ana raba ta da AI Image.
+- **Standard** (OFF): `gemini-3.1-flash-lite`, credit 1. **Premium** (OFF): `gemini-3.8-flash`, credits 3.
+- Kunnawa: API Keys > GEMINI_API_KEY (na account da aka saka billing), sannan Admin > AI Chat & Usage > Test now > Settings > Turned ON.
+- Duba farashin Google kafin ka kunna, ka gyara "USD per 1M tokens" idan ya canza.
+- Iyakar kashe kudi a rana: Admin > AI Services ($3 duka, $0.50 na trial).
+- Farashin sako yana nan kayyade (credits), ana nunawa kafin a tura. Idan AI ya kasa, ana dawo da kudin.
+- Memory: sakonnin baya na kwanan nan ne kawai ake turawa. Babu "summary" tukuna.
+
+Har yanzu ba a yi ba: Admin AI (GitHub/Cloudflare), Connections (Drive, Notion, Dropbox, Calendar, Gmail), iyaka ta wata, da karanta fayiloli.
+
+## Admin AI (sabo a 0.9.0, mataki na 2)
+Admin > Admin AI. Main Admin kadai. AI yana karanta abin da ka yi tick kawai, ba ya canza komai. Buttons na "Actions" kai ne kake dannawa.
+
+GitHub (karatu kawai):
+1. GitHub > Settings > Developer settings > Fine-grained tokens > Generate.
+2. Repository access: repo din GOLDENNOVA kadai. Permissions: Contents = Read-only, Issues = Read-only.
+3. Admin > API Keys > GitHub token. Admin > Admin AI > Settings: repo (owner/name).
+
+Cloudflare (karatu kawai):
+1. My Profile > API Tokens > Create Custom Token: Account > Account Analytics > Read.
+2. Admin > API Keys > Cloudflare API token. Settings: Account ID, Worker name.
+
+- Model na farko "free" (Cloudflare). Kada a yi amfani da Gemini free key a nan.
+- Kada ka saka token mai ikon rubutu (write). Kada ka aika token a chat.
+- Ba a gwada da GitHub ko Cloudflare na gaske ba. Idan "Show data only" ya nuna error, ka turo hoton sa (ba token ba).
+
+## 4. Gwada
+- [ ] AI Chat: tura sako a Free
+- [ ] Profile > Edit: saka hoto, fita, dawo
+- [ ] Community: rubuta, goge
+- [ ] AI: kirkira, Publish to Community, goge post (aikin yana nan a My Creations)
+- [ ] Save to Gallery
+- [ ] Shop: saya package mai 1 Star, Mark delivered, Refund
+- [ ] Games: spin da quiz
+
+Ba a gina ba tukuna: subscriptions na Premium, da allon sarrafawa na musamman na Entertainment, Academy da Business (ana iya saka post a cikinsu daga Jobs & Shop).
+
+---
+
 # GOLDENNOVA — Home + Explore + Create (AI Image Creator) + Wallet + Profile + Admin Control Center
 
 ## Tsarin fayiloli
@@ -160,3 +232,29 @@ Farashin provider suna canzawa: tabbatar da su a shafinsu, sannan ka gyara "Your
 - Duk sauran keys: Admin → API Keys (Main Admin kaɗai). Ana boye su a D1, ba a sake nuna su.
 - Idan ka canza BOT_TOKEN, sai ka sake saka keys a Admin.
 - D1 database ID an riga an saka a wrangler.toml. Idan sunan database ɗinka ba `goldennova` ba ne, canza `database_name`. R2 bucket `goldennova-media` dole ya kasance (`npx wrangler r2 bucket create goldennova-media`).
+
+## Babu Cron Trigger
+Abubuwan baya (backup, bincike, sanarwar da aka tsara) suna gudana ne idan wani ya buɗe app, sau ɗaya a minti 5. Idan babu wanda ya buɗe, suna jira.
+
+## Sabbi a 0.7.0
+**Gyara:** hoton profile da popup ads ba sa fitowa. D1 yana karbar hadin SELECT 5 kacal, code din ya hada 8.
+
+**Popup ad:** Admin > Ads: kirkira, bude shi, Submit, sannan Approve. Yana fitowa a Home sau daya idan an shiga.
+
+**Community** (Home > Community): kowa yana ganin post. Mai post yana gogewa. Daga shafin sakamakon AI: "Publish to Community".
+
+**Save to Gallery:** bot yana tura sakamako (ko receipt) zuwa chat din mutum, daga nan ya ajiye. Dole ya taba danna Start.
+
+**Jobs & Shop:** Admin > Jobs & Shop (admin kadai).
+1. Zabi inda zai fito (Global Jobs, Digital Marketplace, da sauransu), saka suna, hoto, bayani. Publish.
+2. Domin sayarwa: "Add a price package", misali "100 coins", farashi a Stars.
+3. Mai saya ya rubuta account ID, ya biya da Stars. Bot yana sanar da kai.
+4. Bayan ka tura masa, danna "Mark delivered". Idan ba za ka iya ba, "Refund Stars".
+
+Kayan digital kadai ake sayarwa da Stars. Kayan hannu: saka link. Coins na wasu apps: saya daga dillalin da aka ba izini, idan ba haka ba ana iya rufe account ko bot.
+
+**Games** (Admin > Games & Rewards): Daily spin da Quiz, duka kyauta. Ladan shi ne bonus credits (ba kudi ba, ba a cirewa).
+- Spin prizes: lambobi da waka, misali `0,1,0,1,0,2`. Ana zabar daya ba tare da sani ba.
+- Quiz: kara tambayoyi, zabi amsar da ta dace, sannan ladanta da iyaka a rana.
+- Credits na bonus suna aiki ne kawai a kayan AI da aka yarda da trial, kuma suna cikin iyakar trial ta rana.
+- Kada a sa kudin shiga wasa: hakan caca ce.
