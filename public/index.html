@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="gn-version" content="1.1.0">
+<meta name="gn-version" content="1.2.0">
 <title>GOLDENNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -184,6 +184,20 @@ body.gate #app{padding-top:calc(40px + var(--safe-top))}
 .hb-compose{display:flex;justify-content:space-between;align-items:center;gap:8px}.hb-post header{display:flex;gap:8px;align-items:center}.hb-post header>span{flex:1}.hb-post header small{display:block}.hb-post img.hb-nosave,.hb-post video,.hb-post audio{width:100%;border-radius:14px}.hb-nosave{-webkit-touch-callout:none;user-select:none;pointer-events:none}
 .hb-post footer{display:flex;justify-content:space-between;border-top:1px solid var(--line,#dfe1ff);padding-top:8px}.hb-post footer button{border:0;background:none;color:inherit;font:inherit;padding:4px}.hb-hash{color:#0a2fd6}.hb-vip{font-style:normal;background:#f5b301;color:#14146b;border-radius:6px;font-size:10px;padding:1px 5px;font-weight:800}.hb-ver{font-style:normal;background:#0a2fd6;color:#fff;border-radius:50%;font-size:10px;padding:1px 4px}.hb-com{padding:4px 0}.hb-cform{display:flex;gap:6px}.hb-cform input{flex:1;min-width:0}
 #hb-q{width:100%;box-sizing:border-box;padding:10px;border-radius:12px;border:1px solid var(--line,#dfe1ff)}
+.bs-hero{border-radius:20px;padding:16px;margin-bottom:10px;color:#fff;background:linear-gradient(115deg,#0b1fa8,#2b12c4 55%,#5b16d9)}.bs-hero h2{font-size:19px;color:#ffd23f}.bs-hero p{font-size:12.5px;margin-top:6px}
+.bs-bal,.bs-move,.bs-file{display:flex;justify-content:space-between;align-items:center;gap:8px}.bs-bal small,.bs-move small{display:block;font-size:11px;color:var(--muted)}.bs-bal b{font-size:24px}
+.bs-move .in{color:#0a7a3d}.bs-move .out{color:#c4122f}.bs-move b{white-space:nowrap}
+.bs-ico{font-size:30px}.bs-nums .card{margin:0 0 10px}.bs-nums small{display:block;font-size:11px}
+.pf-ticket small{display:block}.bs-badge{display:inline-block;margin-top:5px;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700;background:#e7e9ff;color:#14146b}
+.bs-quoted,.bs-customer_review,.bs-needs_info{background:#ffd23f}.bs-completed{background:#c9f2d9;color:#0a5c2e}.bs-cancelled,.bs-rejected{background:#eee;color:#666}
+.bs-sub{display:block;margin-top:6px;font-size:12px;color:var(--muted)}.bs-type{font-size:13px;margin:0 2px 8px}
+.bs-prog{height:7px;border-radius:6px;background:var(--line,#dfe1ff);margin-bottom:10px;overflow:hidden}.bs-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--purple));transition:width .2s}
+.bs-q[hidden],.pf-form[hidden]{display:none}.pf-form fieldset{border:0;min-width:0}.pf-form legend{font-size:12px;font-weight:700;margin-bottom:4px}.bs-q label.check{font-weight:400;font-size:13px;margin:0 0 4px}
+.bs-ans{border-top:1px solid #e9eaff;padding:6px 0}.bs-ans small{font-size:11px;color:var(--muted)}.bs-ans p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.bs-quote>b{display:block;font-size:28px}.bs-quote p{font-size:12.5px;margin:4px 0}.bs-quote .wide{margin-top:8px}
+.bs-packs{display:flex;flex-wrap:wrap;gap:7px}.bs-file{border-top:1px solid #e9eaff;padding:7px 0;font-size:12.5px}.bs-file span{overflow-wrap:anywhere;min-width:0}.bs-file .chip{margin:0;flex:none}
+.bs-up{display:block;margin-top:8px;font-weight:700;font-size:13px;color:var(--blue);cursor:pointer}details>summary{font-weight:700;cursor:pointer}
+.bs-up input[type=file]{display:none!important}
 body{color:var(--text,var(--navy))}
 #nav{background:var(--navbg,var(--card,#fff))}#nav .on{color:var(--navon,var(--blue))}
 .t-btn .pill{background:linear-gradient(120deg,var(--b1,var(--blue)),var(--b2,var(--purple)))!important;color:var(--bt,#fff)!important}
@@ -244,7 +258,7 @@ function deviceId() {
 async function api(path, opts = {}) {
   for (let i = 0; ; i++) {
     try { return await apiOnce(path, opts); }
-    catch (e) { if (i >= 8 || !String(e.message || e.code).includes('initializing')) throw e; await new Promise((r) => setTimeout(r, 700)); }
+    catch (e) { if (i >= 20 || !String(e.message || e.code).includes('initializing')) throw e; await new Promise((r) => setTimeout(r, 700)); }
   }
 }
 async function apiOnce(path, opts = {}) {
@@ -301,8 +315,8 @@ function renderHome() {
     <button class="icon" data-route="/notifications" aria-label="Notifications, ${data.unread} unread">${I.bell}${data.unread ? `<b>${data.unread > 99 ? '99+' : data.unread}</b>` : ''}</button>
     <button class="plain" data-route="/profile" aria-label="Profile">${avatar(u)}</button></header>
     <div class="welcome"><h1>${greeting()}, <span>${esc(u.first_name)}!</span> 👋</h1><p>Discover, create, learn and grow with GOLDENNOVA.</p></div>
-    <div class="so-links"><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games</button><button class="pill" data-route="/category/marketplace">🛍 Marketplace</button><button class="pill" data-route="/connections">🔗 Connections</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
-    <small class="so-ver">v1.1.0${data.version && data.version !== '1.1.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
+    <div class="so-links"><button class="pill" data-route="/studio">🏗 Build Studio</button><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games</button><button class="pill" data-route="/category/marketplace">🛍 Marketplace</button><button class="pill" data-route="/connections">🔗 Connections</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
+    <small class="so-ver">v1.2.0${data.version && data.version !== '1.2.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
     ${data.sections.map((k) => SECTIONS[k]?.(data) || '').join('')}`;
   hbHome();
   app.querySelectorAll('.avatar img').forEach((i) => (i.onerror = () => i.remove()));
@@ -346,6 +360,7 @@ async function renderRoute() {
   if (page === 'home') return data ? (renderHome(), refresh()) : loadHome();
   scrollTo(0, 0);
   if (PAGES[page]) app.innerHTML = header(PAGES[page]) + state('Coming soon', `${PAGES[page]} is not built yet. It arrives in a later phase.`, homeBtn);
+  else if (page === 'studio') studioPage(route, route.split('/').slice(2));
   else if (page === 'admin') adminCenter(route, route.split('/').slice(2));
   else if (route === '/profile/orders') location.replace('#/orders');
   else if (route === '/profile/jobs') location.replace('#/applications');
@@ -1050,6 +1065,296 @@ function hbHome() {
   if (app.querySelector('#hb-today')) return;
   app.insertAdjacentHTML('beforeend', '<section id="hb-today"><div class="hb-h"><h3>🕒 Last 24 hours</h3><button type="button" class="link" data-route="/community">Community →</button></div><div id="hb-feed"></div></section>');
   hbFeed(app.querySelector('#hb-feed'), '/home', 'fresh=1');
+}
+// ---- Build Studio: customer ----
+const BS_ICON = { website: '🌐', bot: '🤖', miniapp: '📱', mobile: '📲', webapp: '🖥', other: '🧩' };
+const BS_STATUS = { draft: 'Draft', submitted: 'Waiting for price', needs_info: 'Needs your answer', on_hold: 'On hold', quoted: 'Price ready', paid: 'Paid', authorized: 'Approved to start', development: 'In development', testing: 'Testing', admin_review: 'Quality review', customer_review: 'Ready for review', revision: 'Revision', completed: 'Completed', cancelled: 'Cancelled', rejected: 'Not accepted' };
+const BS_ERR = { insufficient_stars: 'You do not have enough Stars in your balance.', price_changed: 'The price changed. Reopen the project.', already_paid: 'This was already paid.', missing_required: 'Please answer all required questions (*).', terms_required: 'Please accept the terms first.', too_many_drafts: 'You already have 10 drafts.', not_allowed: 'This is not possible right now.', no_revisions_left: 'No free revisions are left.', too_many_files: 'Maximum 8 files.', unsupported_type: 'Use JPG, PNG, WEBP, PDF, TXT or ZIP.', file_too_large: 'The file is too large.', start_bot_first: 'Open the bot, press Start, then try again.', tool_unavailable: 'This is not available yet.' };
+const bsWhy = (e) => BS_ERR[e.code] || hbWhy(e);
+const bsBadge = (s) => `<span class="bs-badge bs-${s}">${BS_STATUS[s] || esc(s)}</span>`;
+const bsPost = (path, b) => api('studio/' + path, { method: 'POST', body: JSON.stringify(b), timeout: 30000 });
+
+async function studioPage(route, [page, id]) {
+  const live = () => current === route;
+  app.innerHTML = hbHead(page === 'balance' ? 'Star Balance' : 'Build Studio') + '<div id="bsbody"><div class="skeleton"><i class="s2"></i><i class="s3"></i></div></div>';
+  const body = app.querySelector('#bsbody');
+  try { await (BS[page || 'home'] || BS.home)(body, id, live); }
+  catch (e) { if (live()) body.innerHTML = state('Could not load', bsWhy(e), '<button class="pill" data-route="/studio">Build Studio</button>'); }
+}
+
+const bsWallet = (balance) => `<div class="card bs-bal"><span><small>Your balance</small><b>⭐ ${balance}</b></span><button class="pill" data-route="/studio/balance">+ Add Stars</button></div>`;
+const bsRow = (p) => `<button class="card pf-ticket" data-route="/studio/p/${p.id}"><b>${esc(p.name)}</b><small>${esc(p.type)} · ${p.id}</small>${bsBadge(p.status)}${p.price_stars ? ` <small>⭐ ${p.price_stars}</small>` : ''}</button>`;
+
+const BS = {
+  async home(body, id, live) {
+    const d = await api('studio'); if (!live()) return;
+    const count = (...s) => d.projects.filter((p) => s.includes(p.status)).length;
+    body.innerHTML = `<div class="bs-hero"><h2>Your Idea. Our AI.<br>Your Digital Product.</h2><p>Tell us what you need. You see the price in Stars before you pay.</p></div>
+      ${bsWallet(d.balance)}
+      ${d.open ? '' : '<p class="announce">New requests are closed for now.</p>'}
+      <h3 class="pf-h">What do you want to build?</h3>
+      <div class="hb-grid">${Object.entries(d.cats).map(([k, t]) => `<button class="card hb-cat" data-route="/studio/cat/${k}"><span class="bs-ico">${BS_ICON[k]}</span><b>${t}</b></button>`).join('')}</div>
+      <h3 class="pf-h">My projects</h3>
+      ${d.projects.length ? `<div class="pf-grid bs-nums"><div class="card"><b>${count('submitted', 'needs_info', 'on_hold', 'quoted')}</b><small>Before payment</small></div><div class="card"><b>${count('paid', 'authorized', 'development', 'testing', 'admin_review', 'customer_review', 'revision')}</b><small>In progress</small></div></div>` : ''}
+      ${d.projects.map(bsRow).join('') || '<p class="empty">No projects yet. Choose a category above.</p>'}`;
+  },
+  async cat(body, cat, live) {
+    const d = await api('studio'); if (!live()) return;
+    if (!d.cats[cat]) return go('/studio');
+    app.querySelector('h1').textContent = d.cats[cat];
+    body.innerHTML = d.types.filter((t) => t.category === cat).map((t) => `<button class="card pf-ticket" data-route="/studio/new/${t.id}"><b>${esc(t.name)}</b><small>About ${t.days} days</small></button>`).join('') || '<p class="empty">Nothing here yet.</p>';
+  },
+  async new(body, typeId, live) {
+    const t = await api('studio/type/' + encodeURIComponent(typeId)); if (!live()) return;
+    bsForm(body, t, { name: '', delivery: 'code', answers: {} });
+  },
+  async p(body, id, live) {
+    const p = await api('studio/project/' + encodeURIComponent(id)); if (!live()) return;
+    if (p.status === 'draft' || p.status === 'needs_info') {
+      const note = p.notes.find((n) => n.kind === 'status');
+      if (p.status === 'needs_info' && note) body.insertAdjacentHTML('beforebegin', `<p class="announce">${esc(note.body)}</p>`);
+      return bsForm(body, { id: p.type_id, name: p.type, days: 0, questions: p.questions, delivery: p.delivery_names }, p);
+    }
+    bsProject(body, p, () => { if (live()) renderRoute(); });
+  },
+  async balance(body, id, live) {
+    const d = await api('studio/balance'); if (!live()) return;
+    const names = { deposit: 'Added', spend: 'Spent', refund: 'Returned', withdraw_refund: 'Refunded to Telegram' };
+    body.innerHTML = `<div class="card bs-bal"><span><small>Your balance</small><b>⭐ ${d.balance}</b></span></div>
+      <div class="card pf-form"><b>Add Stars</b><div class="bs-packs">${[100, 500, 1000, 2500, 5000].map((n) => `<button type="button" class="chip" data-n="${n}">⭐ ${n}</button>`).join('')}</div>
+      <label>Other amount<input id="bsn" type="number" min="1" max="10000" inputmode="numeric" placeholder="1 - 10000"></label>
+      <p class="msg" role="status"></p><button type="button" class="pill wide" id="bsadd">Pay with Telegram Stars</button>
+      <small>Your balance is used inside GOLDENNOVA only. It cannot be transferred or withdrawn. Contact support about an unused deposit.</small></div>
+      <h3 class="pf-h">History</h3>${d.moves.map((m) => `<div class="card bs-move"><span><b>${names[m.type] || esc(m.type)}</b><small>${esc(m.note || '')}<br>${dt(m.created_at)}</small></span><b class="${m.delta > 0 ? 'in' : 'out'}">${m.delta > 0 ? '+' : ''}${m.delta} ⭐</b></div>`).join('') || '<p class="empty">No history yet.</p>'}`;
+    const input = body.querySelector('#bsn'), msg = body.querySelector('.msg'), btn = body.querySelector('#bsadd');
+    body.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { input.value = b.dataset.n; }));
+    btn.onclick = async () => {
+      const stars = Number(input.value);
+      if (!Number.isInteger(stars) || stars < 1 || stars > 10000) { msg.textContent = 'Enter a whole number from 1 to 10000.'; return; }
+      if (!tg?.openInvoice) { msg.textContent = 'Open GOLDENNOVA inside Telegram to pay with Stars.'; return; }
+      btn.disabled = true; msg.textContent = '';
+      try {
+        const { url, order } = await bsPost('deposit', { stars });
+        tg.openInvoice(url, async (status) => {
+          btn.disabled = false;
+          if (status !== 'paid') { msg.textContent = status === 'failed' ? 'Payment failed. You were not charged.' : ''; return; }
+          msg.textContent = 'Confirming your payment…';
+          // sai server ya tabbatar da biyan
+          for (let i = 0; i < 15 && live(); i++) {
+            const o = await api('stars/order/' + order).catch(() => null);
+            if (o?.status === 'paid') return renderRoute();
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+          msg.textContent = 'Telegram received the payment. It will appear shortly. If not, contact support.';
+        });
+      } catch (e) { btn.disabled = false; msg.textContent = bsWhy(e); }
+    };
+  },
+};
+
+// ---- Form mai tambayoyi ----
+function bsForm(body, t, saved) {
+  const answers = { ...saved.answers };
+  let projectId = saved.id && String(saved.id).startsWith('GN-') ? saved.id : null, name = saved.name, delivery = saved.delivery;
+  const field = (q, i) => {
+    const v = answers[q.label], label = `${esc(q.label)}${q.required ? ' *' : ''}`;
+    const radios = (opts) => `<fieldset><legend>${label}</legend>${opts.map((o) => `<label class="check"><input type="radio" name="q${i}" value="${esc(o)}" ${v === o ? 'checked' : ''}> ${esc(o)}</label>`).join('')}</fieldset>`;
+    if (q.type === 'yes/no') return radios(['Yes', 'No']);
+    if (q.type === 'pick') return radios(q.options);
+    if (q.type === 'multi') return `<fieldset><legend>${label}</legend>${q.options.map((o) => `<label class="check"><input type="checkbox" name="q${i}" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}> ${esc(o)}</label>`).join('')}</fieldset>`;
+    if (q.type === 'long') return `<label>${label}<textarea name="q${i}" rows="4" maxlength="3000">${esc(v || '')}</textarea></label>`;
+    return `<label>${label}<input name="q${i}" maxlength="200" value="${esc(v || '')}"></label>`;
+  };
+  body.innerHTML = `<p class="bs-type"><b>${esc(t.name)}</b>${t.days ? ` · about ${t.days} days` : ''}</p>
+    <div class="bs-prog"><i></i></div>
+    <form class="card pf-form" novalidate><label>Project name *<input name="name" maxlength="60" value="${esc(name)}"></label>
+    ${t.questions.map((q, i) => `<div class="bs-q" data-q="${i}">${field(q, i)}</div>`).join('')}
+    ${pfSelect('How should we deliver it? *', 'delivery', Object.entries(t.delivery), delivery)}
+    <p class="msg" role="alert"></p><button type="button" class="chip" data-do="save">Save draft</button><button class="pill wide">Review request</button></form>`;
+  const form = body.querySelector('form'), msg = form.querySelector('.msg');
+  const shown = (q) => !q.when || answers[q.when] === 'Yes' || Object.values(answers).some((x) => Array.isArray(x) && x.includes(q.when));
+  const read = () => {
+    name = form.elements.name.value.trim(); delivery = form.elements.delivery.value;
+    t.questions.forEach((q, i) => {
+      const box = form.querySelector(`[data-q="${i}"]`);
+      answers[q.label] = q.type === 'multi' ? [...box.querySelectorAll('input:checked')].map((x) => x.value)
+        : q.type === 'pick' || q.type === 'yes/no' ? box.querySelector('input:checked')?.value || '' : box.querySelector('input,textarea').value.trim();
+    });
+  };
+  const paint = () => {
+    read();
+    t.questions.forEach((q, i) => (form.querySelector(`[data-q="${i}"]`).hidden = !shown(q)));
+    const need = t.questions.filter((q) => q.required && shown(q)), done = need.filter((q) => answers[q.label].length).length + (name.length > 1);
+    body.querySelector('.bs-prog i').style.width = Math.round((done / (need.length + 1)) * 100) + '%';
+  };
+  form.oninput = form.onchange = paint; paint();
+  const send = async (more) => {
+    const r = await bsPost('save', { id: projectId, type_id: t.id, name, delivery, answers: Object.fromEntries(t.questions.filter(shown).map((q) => [q.label, answers[q.label]])), ...more });
+    projectId = r.id; return r;
+  };
+  const save = form.querySelector('[data-do="save"]');
+  save.onclick = async () => {
+    read(); save.disabled = true; msg.textContent = '';
+    try { await send(); msg.textContent = 'Draft saved ✓ Find it under My projects.'; } catch (e) { msg.textContent = bsWhy(e); } finally { save.disabled = false; }
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault(); read();
+    if (name.length < 2 || t.questions.some((q) => q.required && shown(q) && !answers[q.label].length)) { msg.textContent = BS_ERR.missing_required; return; }
+    const rows = t.questions.filter((q) => shown(q) && answers[q.label].length).map((q) => `<div class="bs-ans"><small>${esc(q.label)}</small><p>${esc([].concat(answers[q.label]).join(', '))}</p></div>`).join('');
+    const view = document.createElement('div');
+    view.innerHTML = `<div class="card"><b>${esc(name)}</b><small class="bs-sub">${esc(t.name)} · ${esc(t.delivery[delivery])}</small>${rows}</div>
+      <div class="card pf-form"><label class="check"><input type="checkbox" id="bsok"> I agree: we price this first and I pay only if I accept. Work starts after payment and admin approval. Refunds go back to my Star balance.${delivery === 'managed' ? ' Managed hosting is charged from my balance every month, and I can stop it at any time.' : ''}</label>
+      <p class="msg" role="alert"></p><button type="button" class="chip" data-do="edit">← Edit</button><button type="button" class="pill wide" data-do="send">Submit for pricing</button></div>`;
+    form.hidden = true; body.append(view); scrollTo(0, 0);
+    view.querySelector('[data-do="edit"]').onclick = () => { view.remove(); form.hidden = false; };
+    const btn = view.querySelector('[data-do="send"]');
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try { const r = await send({ submit: true, accept: view.querySelector('#bsok').checked }); location.replace('#/studio/p/' + r.id); }
+      catch (err) { view.querySelector('.msg').textContent = bsWhy(err); btn.disabled = false; }
+    };
+  };
+}
+
+// Fayiloli: lodawa da turawa zuwa chat
+function bsFiles(el, pid, files, canAdd, delivery, reload) {
+  const box = axHtml(el, `<div class="card"><b>${delivery ? 'Delivery files' : 'Files'}</b>${files.map((f) => `<div class="bs-file"><span>${f.from_admin ? '📦' : '📎'} ${esc(f.name)}</span><button class="chip" data-f="${f.media_id}">Send to my chat</button></div>`).join('') || '<small class="bs-sub">No files yet.</small>'}
+    ${canAdd ? '<label class="bs-up">+ Add a file (image, PDF, TXT, ZIP)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.zip" hidden></label>' : ''}<p class="msg" role="status"></p></div>`);
+  const msg = box.querySelector('.msg');
+  box.querySelectorAll('[data-f]').forEach((b) => (b.onclick = async () => {
+    b.disabled = true; msg.textContent = '';
+    try { await bsPost(`send/${pid}/${b.dataset.f}`, {}); msg.textContent = 'Sent. Check the bot chat.'; } catch (e) { msg.textContent = bsWhy(e); } finally { b.disabled = false; }
+  }));
+  const input = box.querySelector('input[type=file]');
+  if (input) input.onchange = async () => {
+    const file = input.files[0]; if (!file) return;
+    msg.textContent = 'Uploading…';
+    try { const f = new FormData(); f.set('file', file); await api(`studio/file/${pid}${delivery ? '?delivery=1' : ''}`, { method: 'POST', body: f, timeout: 90000 }); reload(); }
+    catch (e) { msg.textContent = bsWhy(e); }
+  };
+}
+
+function bsProject(body, p, reload) {
+  app.querySelector('h1').textContent = p.name;
+  const q = p.quote, open = !['cancelled', 'rejected'].includes(p.status);
+  const act = async (path, data, box) => {
+    try { await bsPost(path, { id: p.id, ...data }); reload(); }
+    catch (e) { const m = box.querySelector('.msg'); if (m) m.textContent = bsWhy(e); }
+  };
+  body.innerHTML = `<div class="card">${bsBadge(p.status)}<small class="bs-sub">${esc(p.category)} · ${esc(p.type)}<br>${esc(p.delivery_names[p.delivery])} · ${p.id}</small>
+    ${p.suspended ? '<p class="announce">Hosting is suspended. Add Stars to your balance.</p>' : ''}${p.refund_asked ? '<p class="announce">Your refund request is being reviewed.</p>' : ''}</div>`;
+
+  if (p.price_stars && open) {
+    const box = axHtml(body, `<div class="card bs-quote"><small>Price</small><b>⭐ ${p.price_stars}</b>
+      ${p.monthly_stars ? `<p>Then ⭐ ${p.monthly_stars} every month for hosting${p.next_due ? ` · next: ${dt(p.next_due)}` : ''}</p>` : ''}
+      <p>About ${q.days} days · ${q.revisions} free revisions · ${q.support_days} days support</p>
+      ${p.status === 'quoted' ? `<small>Your balance: ⭐ ${p.balance}</small>${p.balance >= p.price_stars ? '<button class="pill wide" data-do="pay">Accept and pay</button>' : `<button class="pill wide" data-route="/studio/balance">Add ⭐ ${p.price_stars - p.balance} or more</button>`}` : `<small>Paid: ⭐ ${p.paid_stars}${p.refunded_stars ? ` · Returned: ⭐ ${p.refunded_stars}` : ''}</small>`}<p class="msg" role="alert"></p></div>`);
+    const pay = box.querySelector('[data-do="pay"]');
+    if (pay) pay.onclick = async () => { if (await pfAsk(`Pay ${p.price_stars} Stars from your balance?`)) { pay.disabled = true; await act('pay', { stars: p.price_stars }, box); pay.disabled = false; } };
+    if (p.delivery === 'managed' && p.monthly_stars && !['quoted', 'submitted'].includes(p.status)) axBtn(box, 'Stop monthly hosting', () => act('stop', {}, box), 'Stop monthly hosting? The service will not be renewed.');
+  } else if (!open && p.refunded_stars) axHtml(body, `<p class="announce">⭐ ${p.refunded_stars} returned to your balance.</p>`);
+
+  for (const x of p.extras.filter((e) => e.status === 'pending' && open)) {
+    const box = axHtml(body, `<div class="card"><b>Extra charge: ${esc(x.title)}</b><small class="bs-sub">⭐ ${x.stars} · your balance ⭐ ${p.balance}</small><p class="msg" role="alert"></p></div>`);
+    axBtn(box, `Pay ⭐ ${x.stars}`, () => act('extra', { extra: x.id }, box), `Pay ${x.stars} Stars for "${x.title}"?`);
+    axBtn(box, 'Decline', () => act('extra', { extra: x.id, decline: true }, box));
+    axBtn(box, 'Add Stars', async () => go('/studio/balance'));
+  }
+
+  if (p.delivery_link) {
+    const box = axHtml(body, '<div class="card"><b>🎁 Your product</b><button class="pill wide">Open delivery link</button></div>');
+    box.querySelector('button').onclick = () => hbOpen(p.delivery_link);
+  }
+  if (p.status === 'customer_review') {
+    const left = q.revisions - p.revisions_used;
+    const box = axHtml(body, `<form class="card pf-form"><b>Check the work</b>${left > 0 ? pfArea(`What should change? (${left} revisions left)`, 'text', '', 1000) : '<small>No free revisions are left.</small>'}<p class="msg" role="alert"></p>${left > 0 ? '<button class="chip">Request revision</button>' : ''}<button type="button" class="pill wide">Accept, it is complete</button></form>`);
+    box.onsubmit = (e) => { e.preventDefault(); act('revision', { text: box.elements.text.value }, box); };
+    box.querySelector('.pill').onclick = async () => { if (await pfAsk('Mark this project as complete?')) act('accept', {}, box); };
+  }
+
+  bsFiles(body, p.id, p.files, open && p.files.filter((f) => !f.from_admin).length < 8, false, reload);
+
+  const chat = axHtml(body, `<form class="card pf-form"><b>Messages</b>${p.notes.slice().reverse().map((n) => `<p class="pf-msg ${n.kind === 'customer' ? 'mine' : ''}">${esc(n.body)}<br><small>${dt(n.created_at)}</small></p>`).join('')}${pfArea('Write to our team', 'text', '', 1000)}${pfButton('Send')}</form>`);
+  chat.onsubmit = (e) => { e.preventDefault(); act('message', { text: chat.elements.text.value }, chat); };
+
+  axHtml(body, `<details class="card"><summary>What I asked for</summary>${Object.entries(p.answers).map(([k, v]) => `<div class="bs-ans"><small>${esc(k)}</small><p>${esc([].concat(v).join(', '))}</p></div>`).join('')}</details>`);
+
+  if (open && p.status !== 'completed' && !p.refund_asked) {
+    const free = ['submitted', 'on_hold', 'quoted'].includes(p.status);
+    const box = axHtml(body, `<div class="card"><p class="msg" role="alert"></p></div>`);
+    axBtn(box, free ? 'Cancel request' : 'Ask for a refund', () => act('cancel', { text: 'Customer asked from the app' }, box), free ? 'Cancel this request?' : 'Ask the admin to refund this project?');
+  }
+}
+
+// ---- Build Studio: Main Admin ----
+const bsUsd = (cents) => (Number(cents || 0) / 100).toFixed(2);
+
+async function bsAdmin(body, id, me, reload) {
+  if (!id) {
+    const d = await axGet('control/studio'); const s = d.settings, t = d.totals;
+    axCard(body, 'Summary', [['Projects', t.projects], ['Waiting for price', t.waiting], ['Paid, waiting to start', t.to_authorize], ['Stars earned (after refunds)', t.stars], ['Stars returned', t.refunded], ['Recorded cost', '$' + bsUsd(t.cost_cents)]]);
+    axList(body, [['types', '💲 Work types, prices and questions']], (x) => `<b>${x[1]}</b>`, (x) => '/admin/studio/' + x[0]);
+    axHtml(body, '<h3 class="pf-h">Projects</h3>');
+    axList(body, d.projects, (p) => `<b>${esc(p.name)}</b><small>${esc(p.type)} · ${p.id}</small>${bsBadge(p.status)}${p.price_stars ? ` <small>⭐ ${p.price_stars}</small>` : ''}${p.refund_asked ? ' <small>↩️ refund asked</small>' : ''}${p.suspended ? ' <small>⏸ unpaid hosting</small>' : ''}`, (p) => '/admin/studio/' + p.id);
+    axHtml(body, '<h3 class="pf-h">Prices (USD)</h3>');
+    axForm(body, [['star_usd', 'Value of 1 Star in USD (what you receive)', 'text'], ['margin', 'Profit margin %', 'num'], ['risk', 'Risk buffer %', 'num'], ['deploy', 'Code + deployment fee $', 'text'], ['full', 'Full hosting setup fee $', 'text'], ['host', 'Monthly hosting cost $', 'text'], ['care', 'Monthly care fee $', 'text'], ['revisions', 'Free revisions', 'num'], ['support_days', 'Support days', 'num'], ['open', 'Accept new requests', 'check']],
+      { star_usd: Number(s.bs_star_micro) / 1e6, margin: s.bs_margin, risk: s.bs_risk, deploy: bsUsd(s.bs_deploy_cents), full: bsUsd(s.bs_full_cents), host: bsUsd(s.bs_host_cents), care: bsUsd(s.bs_care_cents), revisions: s.bs_revisions, support_days: s.bs_support_days, open: s.bs_open === 'on' }, 'Save prices', (v) => axPost('control/studio/settings', v));
+    return;
+  }
+  if (id === 'types' || id.startsWith('type-') || id.startsWith('form-')) {
+    const d = await axGet('control/studio/types');
+    if (id === 'types') {
+      axList(body, [['type-new', '+ Add a work type']], (x) => `<b>${x[1]}</b>`, (x) => '/admin/studio/' + x[0]);
+      for (const [k, title] of Object.entries(d.cats)) {
+        axHtml(body, `<h3 class="pf-h">${title}</h3>`);
+        axList(body, [{ form: k }, ...d.types.filter((t) => t.category === k)], (t) => (t.form ? '<b>📝 Questions for this category</b>' : `<b>${esc(t.name)}</b><small>AI $${bsUsd(t.ai_cents)} · Work $${bsUsd(t.work_cents)} · ${t.days} days${t.is_active ? '' : ' · OFF'}</small>`), (t) => '/admin/studio/' + (t.form ? 'form-' + t.form : 'type-' + t.id));
+      }
+      return;
+    }
+    const help = '<p class="announce">One question per line. End with * if required. Start with [long], [yes/no], [pick: A, B] or [multi: A, B]. Add {if: Question} to show it only after "Yes".</p>';
+    if (id.startsWith('form-')) {
+      const k = id.slice(5);
+      axHtml(body, help);
+      axForm(body, [['questions', d.cats[k] + ' questions', 'area']], d.forms.find((f) => f.category === k), 'Save', (v) => axPost('control/studio/form/' + k, v));
+      return;
+    }
+    const t = d.types.find((x) => x.id === Number(id.slice(5)));
+    axHtml(body, help);
+    axForm(body, [['category', 'Category', 'select', Object.entries(d.cats)], ['name', 'Name', 'text'], ['ai', 'AI cost $', 'text'], ['work', 'Work fee $', 'text'], ['days', 'Days', 'num'], ['questions', 'Extra questions', 'area'], ['is_active', 'Show to customers', 'check']],
+      t ? { ...t, ai: bsUsd(t.ai_cents), work: bsUsd(t.work_cents) } : { category: 'website', days: 7, is_active: 1 }, 'Save', async (v) => { await axPost('control/studio/type' + (t ? '/' + t.id : ''), v); if (!t) go('/admin/studio/types'); });
+    return;
+  }
+  const p = await axGet('control/studio/' + encodeURIComponent(id));
+  const act = async (name, data = {}) => { await axPost(`control/studio/${p.id}/${name}`, data); reload(); };
+  const form = (title, fields, values, button, name) => { axHtml(body, `<h3 class="pf-h">${title}</h3>`); return axForm(body, fields, values, button, (v) => act(name, v)); };
+  axCard(body, esc(p.name), [['ID', p.id], ['Status', BS_STATUS[p.status]], ['Customer', `${p.first_name} (${p.telegram_id})`], ['Type', `${p.category} · ${p.type}`], ['Delivery', p.delivery_name], ['Customer balance', '⭐ ' + p.balance], ['Price', p.price_stars ? '⭐ ' + p.price_stars : '—'], ['Paid / returned', `⭐ ${p.paid_stars} / ${p.refunded_stars}`], ['Revisions used', p.revisions_used]]);
+  if (p.refund_asked) axHtml(body, '<p class="announce">↩️ The customer asked for a refund.</p>');
+  axHtml(body, `<details class="card" open><summary>Customer answers</summary>${Object.entries(p.answers).map(([k, v]) => `<div class="bs-ans"><small>${esc(k)}</small><p>${esc([].concat(v).join(', '))}</p></div>`).join('')}</details>`);
+  bsFiles(body, p.id, p.files, ['admin_review', 'testing', 'development'].includes(p.status), true, reload);
+  const tools = axHtml(body, '<div class="card"><b>Actions</b><br></div>');
+  axBtn(tools, '🤖 AI analysis', () => act('analyse'));
+  if (p.analysis) axHtml(body, `<div class="card"><b>AI analysis</b><p class="hb-pre">${esc(p.analysis)}</p></div>`);
+
+  if (['submitted', 'on_hold', 'needs_info', 'quoted'].includes(p.status)) {
+    const e = p.estimate;
+    const quote = form('Quotation (USD)', [['ai', 'AI cost $', 'text'], ['work', 'Work fee $', 'text'], ['other', 'Other costs $', 'text'], ['setup', 'Deployment / hosting setup $', 'text'], ['risk', 'Risk %', 'num'], ['margin', 'Profit margin %', 'num'], ['host', 'Monthly hosting cost $', 'text'], ['care', 'Monthly care fee $', 'text'], ['days', 'Days', 'num'], ['price', 'Fixed price $ (0 = calculate)', 'text']],
+      { ...e, ai: bsUsd(e.ai), work: bsUsd(e.work), other: bsUsd(e.other), setup: bsUsd(e.setup), host: bsUsd(e.host), care: bsUsd(e.care), price: bsUsd(e.price) }, 'Send price to customer', 'quote');
+    const c = p.calc;
+    quote.insertAdjacentHTML('beforebegin', `<div class="card"><div class="kv"><span>Cost</span><b>$${bsUsd(c.cost)}</b></div><div class="kv"><span>Price</span><b>$${bsUsd(c.price)} = ⭐ ${c.stars}</b></div><div class="kv"><span>Profit</span><b>$${bsUsd(c.profit)}</b></div>${c.monthly ? `<div class="kv"><span>Monthly</span><b>$${bsUsd(c.monthly)} = ⭐ ${c.monthlyStars}</b></div>` : ''}</div>`);
+    if (p.status !== 'needs_info') form('Ask for more information', [['text', 'Question to the customer', 'area']], {}, 'Ask', 'info');
+    if (p.status !== 'on_hold') axBtn(tools, 'Put on hold', () => act('hold'));
+  }
+  if (p.status === 'paid') form('Authorize development', [['budget', 'Maximum AI budget $', 'text'], ['text', 'Note (only you see it)', 'area']], {}, 'Authorize', 'authorize');
+  const next = { authorized: ['development', 'Start development'], revision: ['development', 'Start revision'], development: ['testing', 'Move to testing'], testing: ['admin_review', 'Move to quality review'] }[p.status];
+  if (next) axBtn(tools, next[1], () => act('status', { status: next[0] }));
+  if (p.status === 'admin_review') form('Deliver to customer', [['link', 'Link (https), or upload delivery files above', 'text']], { link: p.delivery_link }, 'Deliver', 'deliver');
+  if (!['completed', 'cancelled', 'rejected'].includes(p.status)) axBtn(tools, 'Reject (returns all Stars)', () => act('reject'), 'Reject this project and return all paid Stars?');
+
+  form('Message the customer', [['text', 'Message', 'area']], {}, 'Send', 'message');
+  if (p.paid_stars > p.refunded_stars) form('Refund to balance', [['stars', `Stars (max ${p.paid_stars - p.refunded_stars})`, 'num'], ['text', 'Reason', 'area'], ['cancel', 'Also cancel the project', 'check']], {}, 'Refund', 'refund');
+  if (!['cancelled', 'rejected'].includes(p.status)) form('Extra charge', [['title', 'What is it for?', 'text'], ['usd', 'Amount $', 'text']], {}, 'Ask customer to approve', 'extra');
+  form('Record your real cost', [['cost', 'Total spent on this project $', 'text']], { cost: bsUsd(p.cost_cents) }, 'Save cost', 'cost');
+  if (p.notes.length) axHtml(body, `<details class="card"><summary>History</summary>${p.notes.map((n) => `<p class="pf-msg">${esc(n.body)}<br><small>${n.kind} · ${dt(n.created_at)}</small></p>`).join('')}</details>`);
 }
 // ---- AI Chat ----
 const CH_ERR = { insufficient_credits: 'Not enough credits. Buy more in Wallet.', trial_limit_today: 'Free trial limit reached for today.', daily_limit: 'Daily limit reached. Try again tomorrow.', free_limit_today: 'Free chats are used up for today. Try tomorrow or use a paid model.', not_connected: 'Connect that account first.', reconnect_required: 'Disconnect and connect that account again.', connection_off: 'That connection is turned off.', connection_limit: 'Daily limit for this connection reached.', not_a_text_file: 'Only text files can be attached.', provider_busy: 'The AI is busy. Nothing was charged. Try again.', provider_error: 'The AI did not answer. Nothing was charged.', job_in_progress: 'Wait for the current answer.', price_changed: 'The price changed. Reopen the chat.', tool_unavailable: 'This model is not available now.', rules_required: 'Accept the rules first.', content_not_allowed: 'This text breaks our rules.', feature_restricted: 'AI is restricted on your account.', rate_limited: 'Too fast. Wait a minute.' };
@@ -1936,7 +2241,7 @@ const axBtn = (el, text, fn, ask) => { const b = document.createElement('button'
 const axList = (el, items, label, route) => axHtml(el, `<div>${items.map((x) => `<button class="card pf-ticket" data-route="${route(x)}">${label(x)}</button>`).join('') || '<p class="empty">Nothing here yet.</p>'}</div>`);
 
 const AX_QUICK = [['overview', 'Dashboard Overview'], ['users', 'Users & Permissions'], ['theme', 'Themes & Branding'], ['ads', 'Ads Manager'], ['modules', 'Modules & Content'], ['finance', 'Wallet & Finance'], ['ai', 'AI Management'], ['support', 'Support & Issues'], ['system', 'Cloudflare & Backup'], ['security', 'Security & Audit Logs']];
-const AX_MORE = [['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Marketplace & Modules'], ['games', 'Games & Competitions'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
+const AX_MORE = [['studio', '🏗 Build Studio'], ['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Marketplace & Modules'], ['games', 'Games & Competitions'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
 const axTitle = (k) => [...AX_QUICK, ...AX_MORE].find((x) => x[0] === k)?.[1] || { user: 'User', ticket: 'Support Ticket', ad: 'Campaign', advertisers: 'Advertisers', search: 'Search', all: 'All Sections' }[k] || 'Admin';
 
 async function adminCenter(route, [page, id]) {
@@ -1959,6 +2264,7 @@ async function adminCenter(route, [page, id]) {
 }
 
 const AX = {
+  studio: (body, id, me, reload) => bsAdmin(body, id, me, reload),
   async market(body, id, me, reload) {
     const d = await axGet('control/market');
     const mod = d.tags[id] ? id : null;
