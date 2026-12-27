@@ -107,6 +107,7 @@ textarea,#f input:not([type=file]),#f select{display:block;width:100%;margin:0;f
 .job [data-scroll]{font-size:11px;padding:8px 11px}div.job b{white-space:normal}
 .sv-text{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.55;user-select:text;-webkit-user-select:text}.result video{width:100%;border-radius:18px;margin-bottom:8px}.result audio{width:100%;margin-bottom:8px}#sv select,#sv textarea{width:100%}
 #sv input[type=file]{display:none}
+.so-links{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}.so-post img,.so-post video{width:100%;border-radius:14px;margin:8px 0;max-height:70vh;object-fit:contain}.so-post audio{width:100%;margin:8px 0}.so-post p{white-space:pre-wrap;word-break:break-word;margin:6px 0}.so-post{margin-bottom:12px}.so-post .pill{margin:4px 2px}.so-cap{width:100%;font:inherit;border:1px solid #cfd2f5;border-radius:12px;padding:9px;margin:8px 0}.so-game{text-align:center;margin-bottom:12px}#so-wheel{font-size:44px;margin:14px 0}#so-wheel.spin{animation:so-spin .5s linear infinite}@keyframes so-spin{to{transform:rotate(360deg)}}.so-opt{display:block;width:100%;margin:6px 0}
 
 .balance{display:grid;grid-template-columns:34% 1fr;gap:6px 8px;align-items:center;border-radius:22px;border:2px solid var(--gold);padding:14px 12px;color:#fff;background:linear-gradient(120deg,#1736d6,#2a1fc0 50%,#6d1fe0);box-shadow:0 8px 22px #2a12b844}
 .balance>img{width:100%;-webkit-mask-image:radial-gradient(closest-side,#000 70%,transparent);mask-image:radial-gradient(closest-side,#000 70%,transparent)}
@@ -279,6 +280,7 @@ function renderHome() {
     <button class="icon" data-route="/notifications" aria-label="Notifications, ${data.unread} unread">${I.bell}${data.unread ? `<b>${data.unread > 99 ? '99+' : data.unread}</b>` : ''}</button>
     <button class="plain" data-route="/profile" aria-label="Profile">${avatar(u)}</button></header>
     <div class="welcome"><h1>${greeting()}, <span>${esc(u.first_name)}!</span> 👋</h1><p>Discover, create, learn and grow with GOLDENNOVA.</p></div>
+    <div class="so-links"><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games & rewards</button></div>
     ${data.sections.map((k) => SECTIONS[k]?.(data) || '').join('')}`;
   app.querySelectorAll('.avatar img').forEach((i) => (i.onerror = () => i.remove()));
   carousel();
@@ -327,6 +329,8 @@ async function renderRoute() {
   else if (page === 'explore') explore(route);
   else if (page === 'create') createPage(route);
   else if (page === 'tool') slug === 'ai-image-creator' ? imageCreator(route) : serviceTool(route, slug);
+  else if (page === 'community') community(route);
+  else if (page === 'games') gamesPage(route);
   else if (page === 'creations') library(route);
   else if (page === 'creation') creation(route, slug);
   else if (page === 'premium') app.innerHTML = header('Premium') + state('Coming soon', 'Subscriptions are not open yet. Nothing will be charged.', '<button class="pill" data-route="/create">Back to Create</button>');
@@ -337,6 +341,10 @@ async function renderRoute() {
     if (!data) { try { data = await api('home'); } catch {} if (current !== route) return; }
     let c = data?.categories.find((x) => x.slug === slug);
     if (!c) { try { c = (await api('explore')).categories.find((x) => x.slug === slug); } catch {} if (current !== route) return; }
+    if (slug === 'games') return gamesPage(route);
+    if (slug === 'community') return community(route);
+    if (await marketPage(route, slug, c?.title)) return;
+    if (current !== route) return;
     const m = c?.module_status === 'maintenance';
     app.innerHTML = header(c?.title || 'Module') + state(m ? 'Under maintenance' : 'Coming soon', c ? `${c.title} is ${m ? 'temporarily unavailable' : 'not open yet'}.` : 'This module is not available.', homeBtn);
   } else if (page === 'search') searchPage();
@@ -528,7 +536,7 @@ async function save(url, i) {
   if (tg?.isVersionAtLeast?.('8.0')) return tg.downloadFile({ url: full, file_name: name });
   const a = document.createElement('a'); a.href = full; a.download = ''; a.click();
 }
-const mediaHtml = (j, u, i) => (j.kind === 'video' ? `<video data-blob="${esc(u)}" controls playsinline loop></video>` : j.kind === 'audio' ? `<audio data-blob="${esc(u)}" controls></audio>` : `<img src="${esc(u)}" alt="${esc(j.title)}">`) + `<button class="pill" data-dl="${i}">Download</button>`;
+const mediaHtml = (j, u, i) => (j.kind === 'video' ? `<video data-blob="${esc(u)}" controls playsinline loop></video>` : j.kind === 'audio' ? `<audio data-blob="${esc(u)}" controls></audio>` : `<img src="${esc(u)}" alt="${esc(j.title)}">`) + `<button class="pill" data-send="${i}">📲 Save to Gallery</button> <button class="chip" data-dl="${i}">Download file</button>`;
 const resultHtml = (j) => (j.status === 'completed'
   ? (j.kind === 'text' ? `<div class="card sv-text">${esc(j.text)}</div><button class="pill" data-copy>Copy text</button>` : j.images.map((u, i) => `<figure>${mediaHtml(j, u, i)}</figure>`).join(''))
   : state(j.status === 'failed' ? 'Generation failed' : 'Still processing', j.status === 'failed' ? `Your ${j.cost} credits were refunded.` : 'Videos and music can take a few minutes. You can leave this screen.', j.status === 'processing' ? '<button class="pill" data-retry>Refresh</button>' : ''))
@@ -536,6 +544,7 @@ const resultHtml = (j) => (j.status === 'completed'
   + `<p class="meta">${[j.settings.model, j.settings.style, j.settings.aspect].filter(Boolean).map(esc).join(' · ')} · ${j.cost} credits · ${when(j.created_at)}</p>`;
 // video/audio: a sauke duka sannan a kunna, domin iPhone yana bukatar haka
 function wireDownloads(root, j) {
+  wireSend(root, j);
   root.querySelectorAll('[data-dl]').forEach((b) => (b.onclick = () => save(j.images[b.dataset.dl], Number(b.dataset.dl))));
   root.querySelectorAll('[data-blob]').forEach((m) => fetch(m.dataset.blob).then((r) => r.blob()).then((x) => (m.src = URL.createObjectURL(x))).catch(() => {}));
   root.querySelector('[data-copy]')?.addEventListener('click', (e) => navigator.clipboard.writeText(j.text).then(() => (e.target.textContent = 'Copied ✓')).catch(() => (e.target.textContent = 'Press and hold the text to copy')));
@@ -547,7 +556,8 @@ async function creation(route, id) {
     const j = await api('creations/' + id);
     if (current !== route) return;
     if (j.status === 'processing') setTimeout(() => { if (current === route) creation(route, id); }, 8000);
-    app.innerHTML = header(j.title) + `<div class="result">${resultHtml(j)}</div><button class="pill wide" id="edit">Edit Again</button>`;
+    app.innerHTML = header(j.title) + `<div class="result">${resultHtml(j)}</div><div id="pub"></div><button class="pill wide" id="edit">Edit Again</button>`;
+    if (j.status === 'completed') publishBox(app.querySelector('#pub'), j, () => current === route);
     wireDownloads(app, j);
     app.querySelector('#edit').onclick = () => { draft = { ...j.settings }; go('/tool/' + j.tool); };
   } catch (e) { if (current === route) app.innerHTML = header('Creation') + fail(e); }
@@ -692,6 +702,7 @@ async function serviceTool(route, slug) {
   const show = (j) => {
     out.innerHTML = `<div class="result">${resultHtml(j)}</div>`;
     wireDownloads(out, j);
+    if (j.status === 'completed') { const box = document.createElement('div'); out.append(box); publishBox(box, j, () => current === route); }
     out.querySelector('[data-retry]')?.removeAttribute('data-retry');
     out.querySelector('.state button')?.addEventListener('click', () => poll(j.id));
   };
@@ -722,6 +733,123 @@ async function serviceTool(route, slug) {
     } catch (e) { say(ERRORS[e.code] || 'The connection was interrupted. Check My Creations before trying again.'); }
     finally { busy = false; if (current === route) f.querySelector('.wide').disabled = false; }
   };
+}
+// ---- Community, save to gallery, shago da games ----
+const SO_ERR = { start_bot_first: 'Open the bot chat and press Start, then try again.', already_published: 'Already published.', content_not_allowed: 'This text breaks our rules.', rules_required: 'Accept the rules, then try again.', feature_restricted: 'Posting is restricted on your account.', details_required: 'Enter your account ID or delivery details.', already_played: 'You already played this.', rate_limited: 'Too many attempts. Wait a minute.' };
+const soWhy = (e) => SO_ERR[e.code] || 'Could not complete. Try again.';
+const soPost = (path, body) => api(path, { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body || {}), timeout: 60000 });
+
+async function sendToChat(btn, body) {
+  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Sending…';
+  try {
+    if (tg?.requestWriteAccess && tg.isVersionAtLeast?.('6.9')) await new Promise((done) => tg.requestWriteAccess(done));
+    await soPost('feed/send', body);
+    btn.textContent = 'Sent ✓ Open the bot chat and save it';
+  } catch (e) { btn.textContent = label; btn.disabled = false; tg?.showAlert ? tg.showAlert(soWhy(e)) : alert(soWhy(e)); }
+}
+function wireSend(root, j) {
+  root.querySelectorAll('[data-send]').forEach((b) => (b.onclick = () => sendToChat(b, { job_id: j.id, index: Number(b.dataset.send) })));
+}
+function sendReceipt(rows, btn) {
+  const c = Object.assign(document.createElement('canvas'), { width: 800, height: 140 + rows.length * 56 }), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#10146b'; x.font = 'bold 36px sans-serif'; x.fillText('GOLDENNOVA receipt', 40, 70);
+  rows.forEach(([k, v], i) => { x.font = '20px sans-serif'; x.fillStyle = '#666'; x.fillText(k, 40, 140 + i * 56); x.fillStyle = '#000'; x.fillText(String(v).slice(0, 46), 280, 140 + i * 56); });
+  c.toBlob((blob) => { const f = new FormData(); f.set('file', blob, 'receipt.png'); sendToChat(btn, f); }, 'image/png');
+}
+async function publishBox(el, j, live) {
+  const r = await api('feed/creation/' + j.id).catch(() => null);
+  if (!live() || !el.isConnected || !r) return;
+  el.innerHTML = r.post_id
+    ? '<p class="announce">Published in Community ✓</p><button type="button" class="chip" data-un>Remove from Community</button> <button type="button" class="chip" data-route="/community">View</button>'
+    : '<input type="text" maxlength="300" placeholder="Write a caption (optional)" aria-label="Caption" class="so-cap"><button type="button" class="pill wide" data-go>🌍 Publish to Community</button><p class="msg" role="status"></p>';
+  el.querySelector('[data-go]')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await soPost('feed/publish', { job_id: j.id, caption: el.querySelector('.so-cap').value }); publishBox(el, j, live); }
+    catch (err) { e.target.disabled = false; el.querySelector('.msg').textContent = soWhy(err); }
+  });
+  el.querySelector('[data-un]')?.addEventListener('click', async () => { if (await confirmBox('Remove this post from Community?')) { await api('profile/posts/' + r.post_id, { method: 'DELETE' }); publishBox(el, j, live); } });
+}
+
+async function community(route) {
+  app.innerHTML = header('Community') + `<form class="card pf-form" id="so-new"><textarea name="body" rows="3" maxlength="1000" placeholder="Write something…" aria-label="New post"></textarea><button class="pill">Publish</button><p class="msg" role="status"></p></form><div id="so-list">${skeleton}</div>`;
+  const list = app.querySelector('#so-list'), f = app.querySelector('#so-new');
+  const card = (p) => `<article class="card so-post" data-id="${p.id}"><button type="button" class="link" data-route="/profile/u/${p.user_id}"><b>${esc(p.author)}</b></button><small> · ${dt(p.published_at)}</small>
+    ${p.kind === 'video' ? `<video data-blob="${esc(p.media)}" controls playsinline></video>` : p.kind === 'audio' ? `<audio data-blob="${esc(p.media)}" controls></audio>` : p.media ? `<img src="${esc(p.media)}" alt="" loading="lazy">` : ''}
+    <p>${esc(p.body)}</p>${p.mine ? '<button type="button" class="chip" data-del>🗑 Delete</button>' : `<button type="button" class="chip" data-flag="post" data-ref="${p.id}">⚑ Report</button>`}</article>`;
+  async function load(before) {
+    try {
+      const r = await api('feed' + (before ? '?before=' + before : ''));
+      if (current !== route) return;
+      if (!before) list.innerHTML = r.posts.length ? '' : '<p class="empty">No posts yet. Be the first.</p>';
+      list.querySelector('.so-more')?.remove();
+      list.insertAdjacentHTML('beforeend', r.posts.map(card).join('') + (r.next ? `<button type="button" class="pill wide so-more" data-more="${r.next}">Load more</button>` : ''));
+      list.querySelectorAll('[data-blob]').forEach((m) => { const url = m.dataset.blob; delete m.dataset.blob; fetch(url).then((x) => x.blob()).then((x) => (m.src = URL.createObjectURL(x))).catch(() => {}); });
+    } catch (e) { if (current === route) list.innerHTML = fail(e); }
+  }
+  list.onclick = async (e) => {
+    if (e.target.dataset.more) return load(e.target.dataset.more);
+    const post = e.target.closest('[data-del]')?.closest('[data-id]');
+    if (post && (await confirmBox('Delete this post?'))) { await api('profile/posts/' + post.dataset.id, { method: 'DELETE' }); post.remove(); }
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = f.querySelector('.msg'), body = f.elements.body.value.trim();
+    if (!body) return;
+    try { await soPost('profile/posts', { body, publish: true }); f.reset(); msg.textContent = 'Published ✓'; load(); }
+    catch (err) { msg.textContent = soWhy(err); }
+  };
+  load();
+}
+
+// Jobs, shago da sauransu: yana mayar da false idan babu komai a category din
+async function marketPage(route, slug, name) {
+  const r = await api('market/' + slug).catch(() => null);
+  if (current !== route) return true;
+  if (!r?.items.length) return false;
+  app.innerHTML = header(r.title || name || 'Market') + r.items.map((i) => `<article class="card so-post">${i.image ? `<img src="${esc(i.image)}" alt="">` : ''}<b>${esc(i.title)}</b><p>${esc(i.description)}</p>
+    ${i.link ? `<button type="button" class="pill" data-link="${esc(i.link)}">Open / Apply</button>` : ''}
+    ${i.packages.length ? `<input type="text" maxlength="200" class="so-cap" placeholder="Your account ID, username or delivery details" aria-label="Order details">${i.packages.map((p) => `<button type="button" class="pill" data-buy="${p.id}" data-stars="${p.stars}">${esc(p.name)} · ${p.stars} ⭐</button>`).join(' ')}` : ''}<p class="msg" role="status"></p></article>`).join('') + '<div id="so-orders"></div>';
+  app.querySelectorAll('[data-link]').forEach((b) => (b.onclick = () => (b.dataset.link.startsWith('https://t.me/') && tg?.openTelegramLink ? tg.openTelegramLink(b.dataset.link) : tg?.openLink ? tg.openLink(b.dataset.link) : open(b.dataset.link, '_blank', 'noopener'))));
+  const orders = async () => {
+    const list = await api('market/orders').catch(() => []);
+    const el = app.querySelector('#so-orders');
+    if (current === route && el && list.length) el.innerHTML = '<h3>My orders</h3>' + list.map((o) => `<div class="card"><b>${esc(o.title)}</b><br><small>${o.stars} ⭐ · ${o.status === 'refunded' ? 'Refunded' : o.delivered ? 'Delivered ✓' : 'Waiting for delivery'}</small></div>`).join('');
+  };
+  app.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = async () => {
+    const box = b.closest('article'), msg = box.querySelector('.msg'), details = box.querySelector('.so-cap').value.trim();
+    if (details.length < 3) return (msg.textContent = SO_ERR.details_required);
+    if (!tg?.openInvoice) return (msg.textContent = 'Open GOLDENNOVA inside Telegram to pay.');
+    try {
+      const { url } = await soPost('market/order', { package_id: Number(b.dataset.buy), stars: Number(b.dataset.stars), details });
+      tg.openInvoice(url, (status) => { if (status === 'paid') { msg.textContent = 'Payment received ✓ We will deliver it and notify you.'; setTimeout(orders, 3000); } });
+    } catch (e) { msg.textContent = soWhy(e); }
+  }));
+  orders();
+  return true;
+}
+
+async function gamesPage(route) {
+  app.innerHTML = header('Games & rewards') + skeleton;
+  let g;
+  try { g = await api('games'); } catch (e) { if (current === route) app.innerHTML = header('Games & rewards') + fail(e); return; }
+  if (current !== route) return;
+  app.innerHTML = header('Games & rewards') + (g.on ? `<p class="announce">Free to play. Bonus credits: <b id="so-bonus">${g.bonus}</b>. Use them on AI tools. They are not money and cannot be withdrawn.</p>
+    <div class="card so-game"><h3>🎡 Daily spin</h3><div id="so-wheel">🎁</div><button type="button" class="pill wide" id="so-spin" ${g.spun ? 'disabled' : ''}>${g.spun ? 'Come back tomorrow' : 'Spin'}</button></div>
+    <div class="card so-game"><h3>🧠 Quiz (${g.left} left today)</h3>${g.question ? `<p><b>${esc(g.question.question)}</b></p>${g.question.options.map((o, i) => `<button type="button" class="chip so-opt" data-a="${i}">${esc(o)}</button>`).join('')}<p class="msg" role="status"></p>` : '<p class="empty">No more questions for now. Come back later.</p>'}</div>`
+    : state('Games are closed', 'Please come back later.'));
+  const bonus = (n) => (app.querySelector('#so-bonus').textContent = n);
+  app.querySelector('#so-spin')?.addEventListener('click', async (e) => {
+    e.target.disabled = true; const w = app.querySelector('#so-wheel'); w.classList.add('spin');
+    try { const r = await soPost('games/spin'); setTimeout(() => { w.classList.remove('spin'); w.textContent = r.reward ? `+${r.reward} 🎉` : 'Try tomorrow'; bonus(r.bonus); e.target.textContent = 'Come back tomorrow'; }, 1500); }
+    catch (err) { w.classList.remove('spin'); w.textContent = soWhy(err); }
+  });
+  app.querySelectorAll('.so-opt').forEach((b) => (b.onclick = async () => {
+    app.querySelectorAll('.so-opt').forEach((x) => (x.disabled = true));
+    const msg = app.querySelector('.so-game .msg');
+    try { const r = await soPost('games/quiz', { id: g.question.id, answer: Number(b.dataset.a) }); msg.textContent = r.correct ? `Correct! +${r.reward} credits` : `Wrong. Correct answer: ${g.question.options[r.answer]}`; bonus(r.bonus); setTimeout(() => { if (current === route) gamesPage(route); }, 2000); }
+    catch (err) { msg.textContent = soWhy(err); }
+  }));
 }
 // ---- Wallet ----
 const fmt = (n, d) => { const s = String(Math.abs(n)).padStart(d + 1, '0'); return (n < 0 ? '-' : '') + s.slice(0, s.length - d).replace(/\B(?=(\d{3})+$)/g, ',') + (d ? '.' + s.slice(-d) : ''); };
@@ -928,10 +1056,11 @@ async function txPage(body, id, live) {
     ...(t.withdrawal ? [['Bank', `${t.withdrawal.bank_name} ••${t.withdrawal.last4}`], ['Account name', t.withdrawal.account_name], ['Payout reference', t.withdrawal.payout_ref], ['Reason', t.withdrawal.reason]] : [])].filter(([, v]) => v);
   body.innerHTML = `<div class="card">${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
     <h3>Status history</h3>${t.history.map((h) => `<div class="kv"><span>${esc(h.status)}</span><b>${dt(h.at)}</b></div>`).join('')}
-    <div class="opts"><button id="c1">Copy ID</button>${t.provider_ref ? '<button id="c2">Copy provider ref</button>' : ''}<button id="share">Share receipt</button>${t.type === 'withdrawal' && t.status === 'pending' ? '<button id="cancel">Cancel request</button>' : ''}${t.type === 'deposit' && ['initiated', 'pending', 'expired'].includes(t.status) ? '<button id="verify">Check payment</button>' : ''}</div>
+    <div class="opts"><button id="c1">Copy ID</button>${t.provider_ref ? '<button id="c2">Copy provider ref</button>' : ''}<button id="share">Share receipt</button><button id="img">📲 Save receipt as image</button>${t.type === 'withdrawal' && t.status === 'pending' ? '<button id="cancel">Cancel request</button>' : ''}${t.type === 'deposit' && ['initiated', 'pending', 'expired'].includes(t.status) ? '<button id="verify">Check payment</button>' : ''}</div>
     <form class="card"><label>Contact support about this transaction<textarea name="message" rows="3" maxlength="500" required></textarea></label>${submit('Send to support')}</form>`;
   const receipt = `GOLDENNOVA receipt\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}`;
   body.querySelector('#c1').onclick = (e) => copy(t.id, e.target);
+  body.querySelector('#img').onclick = (e) => sendReceipt(rows, e.target);
   body.querySelector('#c2')?.addEventListener('click', (e) => copy(t.provider_ref, e.target));
   body.querySelector('#share').onclick = (e) => (navigator.share ? navigator.share({ text: receipt }).catch(() => {}) : copy(receipt, e.target));
   body.querySelector('#cancel')?.addEventListener('click', async () => { if (await confirmBox('Cancel this withdrawal?')) { await post('wallet/withdraw/cancel', { id: t.id }).catch(() => {}); renderRoute(); } });
@@ -1178,7 +1307,7 @@ async function pfPosts(body, live) {
   if (!live()) return;
   const published = list.filter((p) => p.status === 'published');
   body.innerHTML = `<div class="pf-nums card"><span><b>${published.length}</b> Published</span><span><b>${list.length - published.length}</b> Drafts</span><span><b>${list.reduce((a, p) => a + p.saves, 0)}</b> Saves</span></div>
-    <form class="card pf-form">${pfArea('New post', 'body', '', 1000)}<label class="check"><input type="checkbox" name="publish" checked> Publish now</label>${pfButton('Save post')}</form>
+    <button type="button" class="pill wide" data-route="/community">🌍 See posts in Community</button><form class="card pf-form">${pfArea('New post', 'body', '', 1000)}<label class="check"><input type="checkbox" name="publish" checked> Publish now</label>${pfButton('Save post')}</form>
     ${list.map((p) => `<div class="card pf-post"><em class="st">${p.status}</em><p>${esc(p.body)}</p><small>${pfDate(p.published_at || p.created_at)} · ${p.saves} saves</small>${p.status === 'draft' ? `<button class="chip on" data-pub="${p.id}">Publish</button>` : ''}<button class="chip" data-del="${p.id}">Delete</button></div>`).join('') || '<p class="empty">You have not written a post yet.</p>'}`;
   pfForm(body.querySelector('form'), async (v) => { await pfPost('profile/posts', { body: v.body, publish: !!v.publish }); await pfPosts(body, live); });
   pfDo(body, '[data-pub]', async (b) => { await pfPost('profile/posts/' + b.dataset.pub); await pfPosts(body, live); });
@@ -1477,7 +1606,7 @@ const axBtn = (el, text, fn, ask) => { const b = document.createElement('button'
 const axList = (el, items, label, route) => axHtml(el, `<div>${items.map((x) => `<button class="card pf-ticket" data-route="${route(x)}">${label(x)}</button>`).join('') || '<p class="empty">Nothing here yet.</p>'}</div>`);
 
 const AX_QUICK = [['overview', 'Dashboard Overview'], ['users', 'Users & Permissions'], ['theme', 'Themes & Branding'], ['ads', 'Ads Manager'], ['modules', 'Modules & Content'], ['finance', 'Wallet & Finance'], ['ai', 'AI Management'], ['support', 'Support & Issues'], ['system', 'Cloudflare & Backup'], ['security', 'Security & Audit Logs']];
-const AX_MORE = [['services', 'AI Services (On/Off)'], ['keys', 'API Keys'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
+const AX_MORE = [['services', 'AI Services (On/Off)'], ['keys', 'API Keys'], ['market', 'Jobs & Shop'], ['games', 'Games & Rewards'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
 const AX_LATER = ['Marketplace & Orders', 'Global Jobs', 'Learning Academy', 'Entertainment', 'Games & Competition', 'Business Services Hub'];
 const axTitle = (k) => [...AX_QUICK, ...AX_MORE].find((x) => x[0] === k)?.[1] || { user: 'User', ticket: 'Support Ticket', ad: 'Campaign', advertisers: 'Advertisers', search: 'Search', all: 'All Sections' }[k] || 'Admin';
 
@@ -1501,6 +1630,42 @@ async function adminCenter(route, [page, id]) {
 }
 
 const AX = {
+  async market(body, id, me, reload) {
+    const d = await axGet('control/market');
+    const cats = d.categories.map((c) => [c.slug, esc(c.title)]), names = d.listings.map((l) => [String(l.id), esc(l.title)]);
+    const open = d.orders.filter((o) => o.status === 'paid' && !o.delivered);
+    axHtml(body, `<h3 class="pf-h">Orders waiting (${open.length})</h3>`);
+    for (const o of d.orders) {
+      const c = axCard(body, esc(o.title), [['User', o.user_id], ['Details', o.details], ['Paid', o.stars + ' ⭐'], ['Status', o.status === 'refunded' ? 'Refunded' : o.delivered ? 'Delivered ✓' : 'Waiting']]);
+      if (o.status === 'paid' && !o.delivered) {
+        axBtn(c, 'Mark delivered', async () => { await axPost(`control/market/order/${o.id}/delivered`); reload(); }, 'Have you really delivered it?');
+        axBtn(c, 'Refund Stars', async () => { await axPost('control/stars/refund/' + o.id); reload(); }, 'Refund this order?');
+      }
+    }
+    const form = [['category', 'Where it appears', 'select', cats], ['title', 'Title'], ['description', 'Description', 'area'], ['image_media', 'Picture', 'media'], ['link', 'Link to apply or contact (https://)'], ['is_active', 'Visible to users', 'check'], ['sort', 'Order (0 first)', 'num']];
+    axHtml(body, '<h3 class="pf-h">Add a job, product or service</h3><p class="empty">Only admins can post. Star packages are for digital items only. For physical goods use the link.</p>');
+    axForm(body, form, { category: 'jobs', is_active: 1, sort: 0 }, 'Publish', async (v) => { await axPost('control/market/listing', v); reload(); });
+    if (d.listings.length) {
+      axHtml(body, '<h3 class="pf-h">Add a price package</h3>');
+      axForm(body, [['listing_id', 'For which item', 'select', names], ['name', 'Package name, e.g. 100 coins'], ['stars', 'Price in Stars', 'num'], ['is_active', 'On sale', 'check']], { is_active: 1 }, 'Add package', async (v) => { await axPost('control/market/package', v); reload(); });
+      axHtml(body, '<h3 class="pf-h">Your posts</h3>');
+    }
+    for (const l of d.listings) {
+      const x = axHtml(body, `<details class="card"><summary>${esc(l.title)} <em class="st">${l.is_active ? 'ON' : 'OFF'}</em> · ${esc(l.category)}</summary></details>`);
+      axForm(x, form, l, 'Save', async (v) => { await axPost('control/market/listing/' + l.id, v); reload(); });
+      for (const p of d.packages.filter((p) => p.listing_id === l.id)) axForm(x, [['name', 'Package'], ['stars', 'Stars', 'num'], ['is_active', 'On sale', 'check']], p, 'Save package', async (v) => { await axPost('control/market/package/' + p.id, { ...v, listing_id: l.id }); reload(); });
+      axBtn(x, 'Delete this post', async () => { await axPost('control/market/delete/' + l.id); reload(); }, 'Delete it and its packages?');
+    }
+  },
+  async games(body, id, me, reload) {
+    const d = await axGet('control/games');
+    axCard(body, 'Today', [['Plays', d.today.plays], ['Bonus credits given', d.today.credits]]);
+    axForm(body, [['games_on', 'Games are ON', 'check'], ['spin_rewards', 'Daily spin prizes (credits, one is picked at random)'], ['quiz_reward', 'Credits for a correct quiz answer', 'num'], ['quiz_per_day', 'Quiz questions per user per day', 'num']], d.settings, 'Save', async (v) => { await axPost('control/games/settings', v); reload(); });
+    const form = [['question', 'Question', 'area'], ['a', 'Answer A'], ['b', 'Answer B'], ['c', 'Answer C'], ['d', 'Answer D'], ['answer', 'Correct answer', 'select', ['A', 'B', 'C', 'D']], ['is_active', 'Active', 'check']];
+    axHtml(body, '<h3 class="pf-h">Add quiz question</h3>');
+    axForm(body, form, { answer: 'A', is_active: 1 }, 'Add question', async (v) => { await axPost('control/games/new', v); reload(); });
+    for (const q of d.questions) { const x = axHtml(body, `<details class="card"><summary>${esc(q.question)}</summary></details>`); axForm(x, form, q, 'Save', async (v) => { await axPost('control/games/' + q.id, v); reload(); }); }
+  },
   async keys(body, id, me, reload) {
     const list = await axGet('control/keys');
     axHtml(body, '<p class="empty">Keys are encrypted and never shown again. To replace a key, paste the new one and save.</p>');
@@ -1636,6 +1801,7 @@ const AX = {
   },
   async ads(body) {
     axList(body, [['/admin/ad/new', '＋ Create campaign'], ['/admin/advertisers', 'Advertisers']], (x) => `<b>${x[1]}</b>`, (x) => x[0]);
+    axHtml(body, '<p class="empty">An ad shows only after you open it, tap Submit, then Approve. A popup opens once when a user enters Home.</p>');
     axList(body, await axGet('control/ads'), (c) => `<b>${esc(c.name)}</b><em class="st">${c.status.replace('_', ' ')}</em><small>${c.format} · ${c.impressions} views · ${c.clicks} clicks</small>`, (c) => '/admin/ad/' + c.id);
   },
   async ad(body, id, me, reload) {
@@ -1760,6 +1926,8 @@ const AX = {
     axForm(body, [['join_mode', 'Mode', 'select', [['off', 'Off'], ['warn', 'Soft warning'], ['required', 'Required'], ['strict', 'Strict: check every request']]], ['join_channel_id', 'Channel ID or @username'], ['join_channel_url', 'Channel link (https://t.me/…)']], s, 'Save', confirmed);
     axHtml(body, '<h3 class="pf-h">Blocked words (AI prompts and posts)</h3>');
     axForm(body, [['blocked_words', 'Separate with commas. Add Hausa words too.', 'area']], s, 'Save', (v) => axPost('control/settings', v));
+    axHtml(body, '<h3 class="pf-h">Bot welcome message (/start)</h3>');
+    axForm(body, [['welcome_message', 'Write {name} where the person’s name should appear. Leave empty for the default.', 'area']], s, 'Save', (v) => axPost('control/settings', v));
     axHtml(body, '<h3 class="pf-h">Legal</h3>');
     axForm(body, [['terms', 'Terms and conditions', 'area'], ['privacy', 'Privacy policy', 'area']], s, 'Save', (v) => axPost('control/settings', v));
     axList(body, [['/admin/finance', 'Disable a payment country or pause withdrawals'], ['/admin/ads', 'Pause a campaign'], ['/admin/modules', 'Put a module in maintenance']], (x) => `<b>${x[1]}</b>`, (x) => x[0]);
