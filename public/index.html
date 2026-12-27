@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="gn-version" content="0.9.0">
 <title>GOLDENNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -108,6 +109,10 @@ textarea,#f input:not([type=file]),#f select{display:block;width:100%;margin:0;f
 .sv-text{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.55;user-select:text;-webkit-user-select:text}.result video{width:100%;border-radius:18px;margin-bottom:8px}.result audio{width:100%;margin-bottom:8px}#sv select,#sv textarea{width:100%}
 #sv input[type=file]{display:none}
 .so-links{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}.so-post img,.so-post video{width:100%;border-radius:14px;margin:8px 0;max-height:70vh;object-fit:contain}.so-post audio{width:100%;margin:8px 0}.so-post p{white-space:pre-wrap;word-break:break-word;margin:6px 0}.so-post{margin-bottom:12px}.so-post .pill{margin:4px 2px}.so-cap{width:100%;font:inherit;border:1px solid #cfd2f5;border-radius:12px;padding:9px;margin:8px 0}.so-game{text-align:center;margin-bottom:12px}#so-wheel{font-size:44px;margin:14px 0}#so-wheel.spin{animation:so-spin .5s linear infinite}@keyframes so-spin{to{transform:rotate(360deg)}}.so-opt{display:block;width:100%;margin:6px 0}
+.so-ver{display:block;opacity:.5;font-size:11px;margin:-6px 0 8px}
+.ch-info{opacity:.7;font-size:13px;margin:0 0 6px}#ch-log{display:flex;flex-direction:column;gap:8px;margin:12px 0}.ch-msg{white-space:pre-wrap;word-break:break-word;padding:10px 13px;border-radius:16px;max-width:88%;background:var(--card,#fff);user-select:text}.ch-msg.user{align-self:flex-end;background:#10146b;color:#fff}.ch-cost{opacity:.6;font-size:11px}#ch-form{display:flex;gap:8px;align-items:flex-end}#ch-form textarea{flex:1;min-width:0;font:inherit;border:1px solid #cfd2f5;border-radius:14px;padding:10px}#ch-tiers .chip.on{background:#10146b;color:#fff}.ch-old{display:block;width:100%;text-align:left;margin:6px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#aa-log{display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto;margin-bottom:8px}#aa-log .assistant{background:#eef0ff}.aa-src{display:inline-block;margin:4px 10px 4px 0;font-size:13px}#aa-out{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:40vh;overflow:auto;user-select:text}
+#app label.aa-src{display:inline-flex;align-items:center;gap:6px;width:auto;margin:4px 14px 4px 0}#app label.aa-src input{width:18px;height:18px;margin:0;flex:none}
 
 .balance{display:grid;grid-template-columns:34% 1fr;gap:6px 8px;align-items:center;border-radius:22px;border:2px solid var(--gold);padding:14px 12px;color:#fff;background:linear-gradient(120deg,#1736d6,#2a1fc0 50%,#6d1fe0);box-shadow:0 8px 22px #2a12b844}
 .balance>img{width:100%;-webkit-mask-image:radial-gradient(closest-side,#000 70%,transparent);mask-image:radial-gradient(closest-side,#000 70%,transparent)}
@@ -280,7 +285,8 @@ function renderHome() {
     <button class="icon" data-route="/notifications" aria-label="Notifications, ${data.unread} unread">${I.bell}${data.unread ? `<b>${data.unread > 99 ? '99+' : data.unread}</b>` : ''}</button>
     <button class="plain" data-route="/profile" aria-label="Profile">${avatar(u)}</button></header>
     <div class="welcome"><h1>${greeting()}, <span>${esc(u.first_name)}!</span> 👋</h1><p>Discover, create, learn and grow with GOLDENNOVA.</p></div>
-    <div class="so-links"><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games & rewards</button></div>
+    <div class="so-links"><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games & rewards</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
+    <small class="so-ver">v0.9.0${data.version && data.version !== '0.9.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
     ${data.sections.map((k) => SECTIONS[k]?.(data) || '').join('')}`;
   app.querySelectorAll('.avatar img').forEach((i) => (i.onerror = () => i.remove()));
   carousel();
@@ -329,6 +335,7 @@ async function renderRoute() {
   else if (page === 'explore') explore(route);
   else if (page === 'create') createPage(route);
   else if (page === 'tool') slug === 'ai-image-creator' ? imageCreator(route) : serviceTool(route, slug);
+  else if (page === 'chat') chatPage(route, slug);
   else if (page === 'community') community(route);
   else if (page === 'games') gamesPage(route);
   else if (page === 'creations') library(route);
@@ -489,6 +496,8 @@ async function service(route, slug) {
   try {
     const s = (await api('explore')).services.find((x) => x.slug === slug);
     if (current !== route) return;
+    const moved = { 'online-shopping': 'marketplace', 'online-courses': 'academy' }[slug];
+    if (moved) return location.replace('#/category/' + moved);
     app.innerHTML = header(s?.title || 'Service') + state('Coming soon', s ? `${s.title} is not open yet.` : 'This service is not available.', '<button class="pill" data-route="/explore">Back to Explore</button>');
   } catch (e) { if (current === route) app.innerHTML = header('Service') + failed(e); }
 }
@@ -806,8 +815,8 @@ async function community(route) {
 async function marketPage(route, slug, name) {
   const r = await api('market/' + slug).catch(() => null);
   if (current !== route) return true;
-  if (!r?.items.length) return false;
-  app.innerHTML = header(r.title || name || 'Market') + r.items.map((i) => `<article class="card so-post">${i.image ? `<img src="${esc(i.image)}" alt="">` : ''}<b>${esc(i.title)}</b><p>${esc(i.description)}</p>
+  if (!r?.items.length && !r?.admin) return false;
+  app.innerHTML = header(r.title || name || 'Market') + (r.admin ? '<button type="button" class="pill wide" data-route="/admin/market">＋ Add a post here (admin)</button>' : '') + (r.items.length ? '' : '<p class="empty">Nothing posted here yet. Users see "Coming soon" until you post.</p>') + r.items.map((i) => `<article class="card so-post">${i.image ? `<img src="${esc(i.image)}" alt="">` : ''}<b>${esc(i.title)}</b><p>${esc(i.description)}</p>
     ${i.link ? `<button type="button" class="pill" data-link="${esc(i.link)}">Open / Apply</button>` : ''}
     ${i.packages.length ? `<input type="text" maxlength="200" class="so-cap" placeholder="Your account ID, username or delivery details" aria-label="Order details">${i.packages.map((p) => `<button type="button" class="pill" data-buy="${p.id}" data-stars="${p.stars}">${esc(p.name)} · ${p.stars} ⭐</button>`).join(' ')}` : ''}<p class="msg" role="status"></p></article>`).join('') + '<div id="so-orders"></div>';
   app.querySelectorAll('[data-link]').forEach((b) => (b.onclick = () => (b.dataset.link.startsWith('https://t.me/') && tg?.openTelegramLink ? tg.openTelegramLink(b.dataset.link) : tg?.openLink ? tg.openLink(b.dataset.link) : open(b.dataset.link, '_blank', 'noopener'))));
@@ -850,6 +859,53 @@ async function gamesPage(route) {
     try { const r = await soPost('games/quiz', { id: g.question.id, answer: Number(b.dataset.a) }); msg.textContent = r.correct ? `Correct! +${r.reward} credits` : `Wrong. Correct answer: ${g.question.options[r.answer]}`; bonus(r.bonus); setTimeout(() => { if (current === route) gamesPage(route); }, 2000); }
     catch (err) { msg.textContent = soWhy(err); }
   }));
+}
+// ---- AI Chat ----
+const CH_ERR = { insufficient_credits: 'Not enough credits. Buy more in Wallet.', trial_limit_today: 'Free trial limit reached for today.', daily_limit: 'Daily limit reached. Try again tomorrow.', free_limit_today: 'Free chats are used up for today. Try tomorrow or use a paid model.', provider_busy: 'The AI is busy. Nothing was charged. Try again.', provider_error: 'The AI did not answer. Nothing was charged.', job_in_progress: 'Wait for the current answer.', price_changed: 'The price changed. Reopen the chat.', tool_unavailable: 'This model is not available now.', rules_required: 'Accept the rules first.', content_not_allowed: 'This text breaks our rules.', feature_restricted: 'AI is restricted on your account.', rate_limited: 'Too fast. Wait a minute.' };
+const CH_NAMES = { free: 'Free', standard: 'Standard', premium: 'Premium' };
+
+async function chatPage(route, id) {
+  app.innerHTML = header('AI Chat') + skeleton;
+  let s, conv = null;
+  try { s = await api('chat'); if (id) conv = await api('chat/' + encodeURIComponent(id)); }
+  catch (e) { if (current === route) app.innerHTML = header('AI Chat') + fail(e); return; }
+  if (current !== route) return;
+  const ready = s.tiers.filter((t) => t.ready);
+  let tier = ready.find((t) => t.tier === localStorage.getItem('gn_tier')) || ready[0];
+  const bubble = (role, text) => `<div class="ch-msg ${role}">${esc(text)}</div>`;
+  app.innerHTML = header('AI Chat') + `<p class="ch-info">Credits: ${s.credits} · Free trial: ${s.trial}</p>
+    <div id="ch-tiers"></div><div id="ch-log">${conv ? conv.messages.map((m) => bubble(m.role, m.content)).join('') : '<p class="empty">Ask me to write, explain, study or code. Do not type passwords or private data.</p>'}</div>
+    <form id="ch-form"><textarea name="text" rows="2" maxlength="4000" placeholder="Type your message…" aria-label="Message"></textarea><button class="pill">Send</button></form><p class="msg" role="status" id="ch-msg"></p>
+    <div id="ch-list">${conv ? `<button type="button" class="chip" data-route="/chat">＋ New chat</button> <button type="button" class="chip" id="ch-del">🗑 Delete this chat</button>` : s.conversations.length ? '<h3>Your chats</h3>' + s.conversations.map((c) => `<button type="button" class="chip ch-old" data-route="/chat/${esc(c.id)}">${esc(c.title)}</button>`).join('') : ''}</div>`;
+  const f = app.querySelector('#ch-form'), log = app.querySelector('#ch-log'), msg = app.querySelector('#ch-msg'), box = app.querySelector('#ch-tiers');
+  const draw = () => {
+    box.innerHTML = ready.map((t) => `<button type="button" class="chip${t === tier ? ' on' : ''}" data-tier="${t.tier}">${CH_NAMES[t.tier]} · ${t.price ? t.price + ' credit' + (t.price > 1 ? 's' : '') : t.left + ' left today'}</button>`).join(' ') || '<p class="announce">AI Chat is not open yet.</p>';
+    f.querySelector('button').disabled = !tier;
+  };
+  draw();
+  box.onclick = (e) => { const b = e.target.closest('[data-tier]'); if (b) { tier = ready.find((t) => t.tier === b.dataset.tier); localStorage.setItem('gn_tier', tier.tier); draw(); } };
+  app.querySelector('#ch-del')?.addEventListener('click', async () => { if (await confirmBox('Delete this chat?')) { await api('chat/' + conv.id, { method: 'DELETE' }); go('/chat'); } });
+  let convId = conv?.id || null;
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const text = f.elements.text.value.trim(), btn = f.querySelector('button');
+    if (!text || !tier || btn.disabled) return;
+    btn.disabled = true; msg.textContent = '';
+    log.querySelector('.empty')?.remove();
+    log.insertAdjacentHTML('beforeend', bubble('user', text) + '<div class="ch-msg assistant ch-wait">…</div>');
+    log.lastElementChild.scrollIntoView({ block: 'nearest' });
+    try {
+      const r = await api('chat/send', { method: 'POST', timeout: 60000, body: JSON.stringify({ conv_id: convId, tier: tier.tier, text, expected_price: tier.price, key: crypto.randomUUID() }) });
+      if (current !== route) return;
+      convId = r.conv_id; f.reset();
+      log.querySelector('.ch-wait').outerHTML = bubble('assistant', r.reply || '') + `<small class="ch-cost">${r.credits ? r.credits + ' credit(s) used' : 'Free'} · ${r.tokens} tokens</small>`;
+      if (!tier.price) { tier.left = Math.max(tier.left - 1, 0); draw(); }
+    } catch (err) {
+      log.querySelector('.ch-wait')?.previousElementSibling.remove(); log.querySelector('.ch-wait')?.remove();
+      msg.textContent = CH_ERR[err.code] || 'Could not send. Check your connection.';
+    }
+    btn.disabled = false;
+  };
 }
 // ---- Wallet ----
 const fmt = (n, d) => { const s = String(Math.abs(n)).padStart(d + 1, '0'); return (n < 0 ? '-' : '') + s.slice(0, s.length - d).replace(/\B(?=(\d{3})+$)/g, ',') + (d ? '.' + s.slice(-d) : ''); };
@@ -1606,8 +1662,8 @@ const axBtn = (el, text, fn, ask) => { const b = document.createElement('button'
 const axList = (el, items, label, route) => axHtml(el, `<div>${items.map((x) => `<button class="card pf-ticket" data-route="${route(x)}">${label(x)}</button>`).join('') || '<p class="empty">Nothing here yet.</p>'}</div>`);
 
 const AX_QUICK = [['overview', 'Dashboard Overview'], ['users', 'Users & Permissions'], ['theme', 'Themes & Branding'], ['ads', 'Ads Manager'], ['modules', 'Modules & Content'], ['finance', 'Wallet & Finance'], ['ai', 'AI Management'], ['support', 'Support & Issues'], ['system', 'Cloudflare & Backup'], ['security', 'Security & Audit Logs']];
-const AX_MORE = [['services', 'AI Services (On/Off)'], ['keys', 'API Keys'], ['market', 'Jobs & Shop'], ['games', 'Games & Rewards'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
-const AX_LATER = ['Marketplace & Orders', 'Global Jobs', 'Learning Academy', 'Entertainment', 'Games & Competition', 'Business Services Hub'];
+const AX_MORE = [['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['market', 'Jobs & Shop'], ['games', 'Games & Rewards'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
+const AX_LATER = ['Entertainment', 'Learning Academy', 'Business Services Hub'];
 const axTitle = (k) => [...AX_QUICK, ...AX_MORE].find((x) => x[0] === k)?.[1] || { user: 'User', ticket: 'Support Ticket', ad: 'Campaign', advertisers: 'Advertisers', search: 'Search', all: 'All Sections' }[k] || 'Admin';
 
 async function adminCenter(route, [page, id]) {
@@ -1666,6 +1722,48 @@ const AX = {
     axForm(body, form, { answer: 'A', is_active: 1 }, 'Add question', async (v) => { await axPost('control/games/new', v); reload(); });
     for (const q of d.questions) { const x = axHtml(body, `<details class="card"><summary>${esc(q.question)}</summary></details>`); axForm(x, form, q, 'Save', async (v) => { await axPost('control/games/' + q.id, v); reload(); }); }
   },
+  async chat(body, id, me, reload) {
+    const d = await axGet('control/chat'), usd = (n) => '$' + ((n || 0) / 1e6).toFixed(4), worth = d.settings.star_usd;
+    const sum = (list, k) => list.reduce((a, r) => a + (r[k] || 0), 0);
+    for (const [title, list] of [['Today', d.today], ['This month', d.month]]) {
+      axCard(body, title, [['Messages', sum(list, 'requests')], ['Failed (refunded)', sum(list, 'failed')], ['Provider cost (estimate)', usd(sum(list, 'cost_micro'))], ['of which free trial', usd(sum(list, 'trial_micro'))], ['Paid credits used', sum(list, 'paid_credits')]]);
+      for (const r of list) axCard(body, `${r.tier} · ${esc(r.model)}`, [['Messages', r.requests], ['Tokens in / out', `${r.in_tokens || 0} / ${r.out_tokens || 0}`], ['Cost', usd(r.cost_micro)]]);
+    }
+    axCard(body, 'Stars this month (all AI credits)', [['Sold', d.stars.revenue + ' ⭐'], ['Refunded', d.stars.refunded + ' ⭐'], ['Estimated value minus chat cost', worth ? '$' + (d.stars.revenue * worth - sum(d.month, 'cost_micro') / 1e6).toFixed(2) : 'Set the value of 1 Star below']]);
+    if (d.top.length) axCard(body, 'Top users this month', d.top.map((u) => ['User #' + u.user_id, `${u.requests} msgs · ${usd(u.cost_micro)}`]));
+    axHtml(body, '<h3 class="pf-h">Models</h3><p class="empty">Paid models stay OFF until you add a key and turn them on. Check prices on the provider page first. A free Gemini key lets Google use and read messages, so use a billed key for users.</p>');
+    for (const t of d.tiers) {
+      const c = axCard(body, `${pfCap(t.tier)} <em class="st ${t.enabled ? 'completed' : 'failed'}">${t.enabled ? 'ON' : 'OFF'}</em>`, [['Model', esc(t.model)], ['Price', t.price ? t.price + ' credits' : 'free'], ['API key', t.key_ok ? 'Ready ✓' : 'Missing: add ' + t.key_name]]);
+      axBtn(c, 'Test now', async () => { const r = await axPost(`control/chat/${t.tier}/test`, {}); alert(r.ok ? `OK (${r.ms} ms): ${r.reply}` : 'Failed: ' + r.error); });
+      const x = axHtml(c, '<details><summary>Settings</summary></details>');
+      axForm(x, [['enabled', 'Turned ON', 'check'], ['provider', 'Provider', 'select', ['workers', 'gemini', 'groq']], ['model', 'Model name'], ['price', 'Price per message in credits', 'num'], ['usd_in', 'Provider USD per 1M input tokens', 'text'], ['usd_out', 'Provider USD per 1M output tokens', 'text'], ['daily_limit', 'Messages per user per day', 'num'], ['max_out', 'Longest answer (tokens)', 'num'], ['max_context', 'Chat memory (characters)', 'num'], ['trial', 'Free trial credits work here', 'check']], t, 'Save', async (v) => { await axPost('control/chat/' + t.tier, v); reload(); });
+    }
+    axForm(body, [['chat_free_global_daily', 'Free messages per day, all users together', 'num'], ['star_usd', 'What 1 Star is worth to you in USD (for profit estimate)', 'text']], d.settings, 'Save limits', async (v) => { await axPost('control/chat/settings', v); reload(); });
+  },
+  async assistant(body, id, me, reload) {
+    const d = await axGet('control/assistant');
+    const names = [['app', 'App & database'], ['errors', 'Errors'], ['money', 'Costs & revenue'], ['github', 'GitHub'], ['cloudflare', 'Cloudflare']];
+    axHtml(body, '<p class="empty">Private to the Main Admin. The AI only reads the data you tick. It cannot change anything.</p>');
+    const box = axHtml(body, `<div class="card"><div id="aa-log">${d.messages.map((x) => `<div class="ch-msg ${esc(x.role)}">${esc(x.content)}</div>`).join('')}</div>
+      <div>${names.map(([k, n]) => `<label class="aa-src"><input type="checkbox" value="${k}"${k === 'app' || k === 'errors' ? ' checked' : ''}> ${n}</label>`).join('')}</div>
+      <input type="text" class="so-cap" id="aa-path" placeholder="GitHub file to read (optional), e.g. worker.js"><input type="text" class="so-cap" id="aa-find" placeholder="Text to find in that file (optional)">
+      <textarea class="so-cap" id="aa-q" rows="3" maxlength="2000" placeholder="Ask, e.g. Why are requests failing?"></textarea>
+      <button type="button" class="pill" id="aa-ask">Ask AI</button> <button type="button" class="chip" id="aa-data">Show data only</button> <button type="button" class="chip" id="aa-clear">Clear chat</button><pre id="aa-out"></pre></div>`);
+    const q = (s) => box.querySelector(s), out = q('#aa-out');
+    const input = () => ({ sources: [...box.querySelectorAll('.aa-src input:checked')].map((x) => x.value), path: q('#aa-path').value.trim(), find: q('#aa-find').value.trim(), question: q('#aa-q').value.trim() });
+    const busy = async (fn) => { out.textContent = 'Working…'; try { await fn(); } catch (e) { out.textContent = e.code === 'tool_unavailable' ? 'That AI model is not ready. Choose the free model below.' : e.code === 'daily_limit' ? 'Daily spending limit reached.' : 'Failed: ' + (e.code || 'network'); } };
+    q('#aa-ask').onclick = () => busy(async () => {
+      const v = input(), r = await api('admin/control/assistant/ask', { method: 'POST', body: JSON.stringify(v), timeout: 60000 });
+      q('#aa-log').insertAdjacentHTML('beforeend', `<div class="ch-msg user">${esc(v.question)}</div><div class="ch-msg assistant">${esc(r.reply)}</div>`);
+      q('#aa-q').value = ''; out.textContent = `${r.tokens} tokens · $${(r.cost_micro / 1e6).toFixed(4)}`;
+    });
+    q('#aa-data').onclick = () => busy(async () => { const r = await api('admin/control/assistant/data', { method: 'POST', body: JSON.stringify(input()), timeout: 60000 }); out.textContent = JSON.stringify(r.data, null, 1); });
+    q('#aa-clear').onclick = () => busy(async () => { await axPost('control/assistant/clear', {}); reload(); });
+    const acts = axCard(body, 'Actions (you press, you approve)', [['GitHub', d.connected.github ? 'Key added ✓' : 'Not connected'], ['Cloudflare', d.connected.cloudflare ? 'Key added ✓' : 'Not connected']]);
+    for (const [name, label] of [['pause_ai', 'Pause all AI'], ['resume_ai', 'Resume AI'], ['stop_paid_models', 'Turn OFF paid chat models'], ['retry_backups', 'Retry failed backups']]) axBtn(acts, label, async () => { await axPost('control/assistant/action', { name, approved: true }); reload(); }, label + '?');
+    axHtml(body, '<h3 class="pf-h">Settings</h3>');
+    axForm(body, [['adminai_tier', 'Model used by Admin AI', 'select', ['free', 'standard', 'premium']], ['github_repo', 'GitHub repository (owner/name)'], ['cf_account_id', 'Cloudflare Account ID'], ['cf_script_name', 'Worker name']], d.settings, 'Save', async (v) => { await axPost('control/assistant/settings', v); reload(); });
+  },
   async keys(body, id, me, reload) {
     const list = await axGet('control/keys');
     axHtml(body, '<p class="empty">Keys are encrypted and never shown again. To replace a key, paste the new one and save.</p>');
@@ -1714,7 +1812,7 @@ const AX = {
       <button class="ax-prem" data-route="/admin/memberships"><b>👑 Premium Plans</b><small>Manage membership plans and benefits</small></button>`;
     body.querySelector('#axsearch').onsubmit = (e) => { e.preventDefault(); const q = e.target.querySelector('input').value.trim(); if (q) go('/admin/search/' + encodeURIComponent(q)); };
   },
-  async all(body) { axList(body, AX_MORE.concat(AX_QUICK), (x) => `<b>${x[1]}</b>`, (x) => '/admin/' + x[0]); axHtml(body, `<div class="card"><b>Modules not built yet</b><small>${AX_LATER.join(' · ')}. Their visibility and maintenance can be set under Modules; management screens arrive with each module.</small></div>`); },
+  async all(body) { axList(body, AX_MORE.concat(AX_QUICK), (x) => `<b>${x[1]}</b>`, (x) => '/admin/' + x[0]); axHtml(body, `<div class="card"><b>Modules with no special screens yet</b><small>${AX_LATER.join(' · ')}. Their visibility and maintenance can be set under Modules; You can already post in them from Jobs & Shop.</small></div>`); },
   async search(body, q) { const r = await axGet('control/search?q=' + q); axList(body, r, (x) => `<small>${x.type}</small><b>${esc(x.label)}</b>`, (x) => '/admin/' + x.route); },
   async overview(body) {
     const o = await axGet('control/overview');
@@ -1811,6 +1909,7 @@ const AX = {
       const t = d.totals, s = axCard(body, `Status: ${c.status.replace('_', ' ')}`, [['Impressions', t.impressions || 0], ['Unique viewers', t.viewers || 0], ['Clicks', t.clicks || 0], ['CTR', t.impressions ? (((t.clicks || 0) / t.impressions) * 100).toFixed(2) + '%' : '—'], ['Completed', t.completed || 0], ['Skipped', t.skipped || 0], ['User reports', t.reports || 0], ...(c.reason ? [['Reason', c.reason]] : [])]);
       const actions = { draft: ['submit', 'archive'], rejected: ['submit', 'archive'], submitted: ['review', 'approve', 'reject'], under_review: ['approve', 'reject'], approved: ['pause', 'end'], paused: ['resume', 'end'], completed: ['archive'] }[c.status] || [];
       const reason = actions.includes('reject') ? axHtml(s, '<input placeholder="Rejection reason" aria-label="Rejection reason">') : null;
+      if (['draft', 'rejected'].includes(c.status)) axBtn(s, '🚀 Publish now', async () => { await axPost(`control/ads/${id}/submit`); await axPost(`control/ads/${id}/approve`); reload(); }, 'Show this ad to users now?');
       for (const a of actions) axBtn(s, pfCap(a), async () => { await axPost(`control/ads/${id}/${a}`, { reason: reason?.value }); reload(); }, `Confirm: ${a}?`);
       const card = adCard({ format: c.format, title: c.title, description: c.description, cta: c.cta, image: c.image_media && '/api/media/' + c.image_media, logo: c.logo_media && '/api/media/' + c.logo_media, sponsored: true, serve: '' });
       card.inert = true; body.append(card);
