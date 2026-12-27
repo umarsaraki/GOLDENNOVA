@@ -1,4 +1,4 @@
-# GOLDENNOVA 0.9.0: yadda za a saita
+# GOLDENNOVA 1.0.0: yadda za a saita
 
 ## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
 ```
@@ -39,7 +39,7 @@ Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga 
 - Farashin sako yana nan kayyade (credits), ana nunawa kafin a tura. Idan AI ya kasa, ana dawo da kudin.
 - Memory: sakonnin baya na kwanan nan ne kawai ake turawa. Babu "summary" tukuna.
 
-Har yanzu ba a yi ba: Admin AI (GitHub/Cloudflare), Connections (Drive, Notion, Dropbox, Calendar, Gmail), iyaka ta wata, da karanta fayiloli.
+Har yanzu ba a yi ba: iyaka ta wata, takaita dogon tarihin chat, da karanta PDF/Word.
 
 ## Admin AI (sabo a 0.9.0, mataki na 2)
 Admin > Admin AI. Main Admin kadai. AI yana karanta abin da ka yi tick kawai, ba ya canza komai. Buttons na "Actions" kai ne kake dannawa.
@@ -56,6 +56,57 @@ Cloudflare (karatu kawai):
 - Model na farko "free" (Cloudflare). Kada a yi amfani da Gemini free key a nan.
 - Kada ka saka token mai ikon rubutu (write). Kada ka aika token a chat.
 - Ba a gwada da GitHub ko Cloudflare na gaske ba. Idan "Show data only" ya nuna error, ka turo hoton sa (ba token ba).
+
+## Connections (sabo a 1.0.0, mataki na 3)
+User: Home > Connections. Admin: Admin > Connections. Na users a KASHE suke har sai ka kunna "ON for Users".
+
+A wajen rijista za a tambaye ka waɗannan (ana nuna su a Admin > Connections):
+- Redirect URI: https://goldennova.umarsaraki96.workers.dev/api/oauth/callback
+- Privacy policy: https://goldennova.umarsaraki96.workers.dev/api/privacy (ka gyara rubutun a ƙasan shafin Admin > Connections)
+
+### Google (Drive, Gmail, Calendar: client ɗaya)
+1. console.cloud.google.com: ƙirƙiri project.
+2. APIs & Services > Library: kunna Google Drive API, Gmail API, Google Calendar API.
+3. OAuth consent screen / Google Auth Platform: External, sunan app, email, privacy policy.
+4. Data access (scopes): drive.file, gmail.send, calendar.events.readonly.
+5. Clients / Credentials > OAuth client ID > Web application, saka Redirect URI na sama.
+6. Audience: "Publish app" (In production). A "Testing", haɗawa tana mutuwa bayan kwana 7.
+7. Admin > API Keys: GOOGLE_CLIENT_ID da GOOGLE_CLIENT_SECRET.
+
+Gargaɗi: gmail.send da calendar suna buƙatar Google verification. Kafin a yi, users suna ganin "unverified app" kuma iyakar mutum 100 ce. Verification na iya buƙatar domain naka maimakon workers.dev.
+
+### Notion
+1. notion.so/my-integrations (Developer portal): sabon PUBLIC connection, capability "Read content".
+2. Saka sunan kamfani, website, privacy policy, terms, Redirect URI. Notion na iya buƙatar a tura don review.
+3. Admin > API Keys: NOTION_CLIENT_ID da NOTION_CLIENT_SECRET.
+
+### Dropbox
+1. dropbox.com/developers/apps > Create app > Scoped access > Full Dropbox.
+2. Permissions: account_info.read, files.metadata.read, files.content.read (ka danna Submit).
+3. Settings: saka Redirect URI.
+4. Admin > API Keys: DROPBOX_CLIENT_ID (App key) da DROPBOX_CLIENT_SECRET (App secret).
+
+App yana farawa a "Development": kafin mutum 50 su haɗa, ka nemi "Production".
+
+### Slack (admin kaɗai)
+1. api.slack.com/apps > Create New App.
+2. OAuth & Permissions: Redirect URL, Bot scopes channels:read da channels:history.
+3. Admin > API Keys: SLACK_CLIENT_ID da SLACK_CLIENT_SECRET.
+4. A Slack, a channel ɗin: /invite @sunan-app.
+
+### Haɗawa
+Connect > ka amince a browser > ka kwafi code mai haruffa 8 > ka dawo Telegram > Finish connecting.
+Kada ka karɓi code daga wani mutum, kuma kada ka tura naka.
+
+### Abin da kowanne yake yi
+- Drive: ajiye amsar AI ("Save to Drive"), da karanta fayilolin da app ɗin ya ajiye kawai.
+- Gmail: aika email da ka rubuta kuma ka tabbatar. Ba ya karanta inbox.
+- Calendar: karanta events masu zuwa.
+- Notion / Dropbox / Slack: karanta abin da aka zaɓa. A AI Chat akwai maɓallin 📎, a Admin Connections kuma "Browse" sai Admin AI.
+
+Babu cajin credits don haɗawa ko karantawa. Ana cajin saƙon AI kamar yadda aka saba. Iyakar kira a rana kana saita ta a Admin.
+Idan ka canza BOT_TOKEN, sai an sake saka keys kuma a sake haɗa accounts.
+Ba a gwada da asalin Google, Notion, Dropbox ko Slack ba (an gwada da kwaikwayo kawai).
 
 ## 4. Gwada
 - [ ] AI Chat: tura sako a Free
