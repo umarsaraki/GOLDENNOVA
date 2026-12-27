@@ -1,4 +1,4 @@
-# GOLDENNOVA 1.0.0: yadda za a saita
+# GOLDENNOVA 1.1.0: yadda za a saita
 
 ## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
 ```
@@ -29,6 +29,37 @@ Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga 
 7. Admin > Games & Rewards: kyaututtuka da tambayoyi.
 8. Admin > Ads: Create campaign > format popup > hoto > Save > bude shi > Publish now.
    Mutum yana ganin popup sau 3 a rana, da tazarar minti 30. Canza "min gap" idan kana gwaji.
+
+## Sabo a 1.1.0: Marketplace, Games, Jobs, Community
+
+Admin > **Marketplace & Modules** (ko maɓallin "Add post (admin)" a cikin kowane shafi). Kai ne kake saka komai, babu kayan da aka saka tun farko.
+
+**Da farko: kunna channel backup** a Admin > Cloudflare & Backup (bot ya zama admin a private channel). Hotuna, bidiyo da waƙa suna zuwa channel. Rubutu da bayanan oda suna zama a D1.
+
+**Digital Marketplace**
+- *Channel Subscription*: saka post (tag channel), `chat_id` (bot ya zama admin a channel ɗin), farashin Stars, sannan danna "Create subscription link". Telegram ne yake karɓar kuɗin duk kwana 30. App ɗin ba ya ajiye jerin masu biyan.
+- *Group Promotion*: saka post da package. Mai saye yana saka link ɗin group. Kai ke yin tallan da hannu, sannan ka danna Processing / Completed / Cancel & refund. Wannan ba Telegram Boost ba ne.
+- *Telegram Premium*: saka post (tag premium) da packages na watanni 3, 6 ko 12, farashi aƙalla 1000 / 1500 / 2500 Stars. Bot yana tura Premium da kansa daga Stars ɗin da ke cikinsa, don haka dole bot ya zama yana da Stars.
+- *Telegram Stars*: link zuwa hanyar Telegram ta hukuma. Ba a taɓa tambayar password ko OTP.
+- *Other*: duk wani sabis na digital da kake yi, da packages.
+
+**Biya:** kayan digital a cikin Mini App ana biyansu da **Stars** kawai (dokar Telegram). Mutum zai iya amfani da ATM card wajen sayen Stars daga Telegram, sannan ya biya.
+
+**Global Jobs:** company, location, salary, HOT/NEW. Masu nema suna cike form (suna, waya, email, bayani). Kana ganin su a Marketplace & Modules.
+
+**Entertainment:** ɗora MP4 ko MP3 (bai wuce 20MB ba), ko saka link.
+
+**Learning Academy:** kowane darasi a layi ɗaya: `Sunan darasi | rubutu ko link`.
+
+**Business Services:** post da packages.
+
+**Games & Competition:** saka link ɗin wasa (https) a Games. A Admin > Games & Competitions: ƙirƙiri gasa (farawa, ƙarewa, dokoki), saka points ga 'yan wasa, sannan ka kunna "published" don leaderboard ya bayyana. Babu caca.
+
+**Community:** mutum yana wallafa abin da ya ƙirƙira a app. Wasu za su iya react, comment, share ko Recreate, amma ba Save ba (screenshot ba za a iya hana shi ba). Home da stories suna nuna na awa 24. Idan kana son mutane su rubuta post da hannunsu: Marketplace & Modules > "Members may also post typed text".
+
+**AI:** prompt na Hausa ana fassara shi zuwa Turanci kafin ƙirƙirar hoto ko bidiyo, don ya fi bin bayaninka. Ingancin ƙarshe ya dogara da model ɗin da ka zaɓa.
+
+**Ba a gwada da Telegram na gaske ba:** channel subscription, gift Premium da refund an gwada su a gwajin kwamfuta kawai. Gwada kowanne da ƙaramin kuɗi kafin ka tallata.
 
 ## AI Chat (sabo a 0.8.0, mataki na 1)
 - **Free** (ON): Cloudflare Workers AI `@cf/openai/gpt-oss-20b`. Ba ya bukatar key. Sakonni 10 ga mutum, 150 ga kowa a rana. Kyautar Cloudflare (neurons 10,000 a rana) ana raba ta da AI Image.

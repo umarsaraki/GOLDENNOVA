@@ -179,6 +179,20 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS conn_usage(owner TEXT NOT NULL, provider TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, items INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,provider,day))",
  "INSERT OR IGNORE INTO conn_providers(provider,daily_calls) VALUES('google_drive',30),('gmail',5),('google_calendar',30),('notion',30),('dropbox',30),('slack',30)",
  "INSERT OR IGNORE INTO app_settings(key,value) VALUES('conn_max_per_user','3'),('privacy_text','GOLDENNOVA connects to your external account only after you approve it. We store an encrypted access token and never your password. Data is read only when you ask. A file or item you attach to AI Chat is sent to the AI provider to answer you and your message history may keep that you attached it. Gmail access can only send an email that you write and confirm. You can disconnect at any time under Connections, which deletes our stored token. We do not sell your data. For help, open Profile then Support in the app.')",
+ "CREATE TABLE IF NOT EXISTS listing_info(listing_id INTEGER PRIMARY KEY, tag TEXT NOT NULL DEFAULT '', media_id TEXT, meta TEXT NOT NULL DEFAULT '{}', featured INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS package_info(package_id INTEGER PRIMARY KEY, months INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS order_state(order_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', refund_asked INTEGER NOT NULL DEFAULT 0, package_id INTEGER, completed_at TEXT)",
+ "CREATE TABLE IF NOT EXISTS hub_views(listing_id INTEGER NOT NULL, user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(listing_id,user_id,day))",
+ "CREATE TABLE IF NOT EXISTS lesson_progress(user_id INTEGER NOT NULL, listing_id INTEGER NOT NULL, lesson INTEGER NOT NULL, PRIMARY KEY(user_id,listing_id,lesson))",
+ "CREATE TABLE IF NOT EXISTS job_apps(id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL, note TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'sent', created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(listing_id,user_id))",
+ "CREATE TABLE IF NOT EXISTS competitions(id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL DEFAULT '', image_media TEXT, listing_id INTEGER, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, published INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS comp_players(comp_id INTEGER NOT NULL, user_id INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 0, joined_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(comp_id,user_id))",
+ "CREATE TABLE IF NOT EXISTS post_reactions(post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(post_id,user_id))",
+ "CREATE TABLE IF NOT EXISTS post_comments(id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS post_shares(post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(post_id,user_id))",
+ "CREATE INDEX IF NOT EXISTS post_comments_post ON post_comments(post_id)",
+ "UPDATE platform_categories SET module_status='live' WHERE slug IN('marketplace','jobs','entertainment','academy','business','games','community') AND module_status='coming_soon' AND NOT EXISTS(SELECT 1 FROM app_settings WHERE key='m0017')",
+ "INSERT OR IGNORE INTO app_settings(key,value) VALUES('m0017','1'),('free_posts','off')",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;"
 ];
@@ -189,13 +203,13 @@ function ensureSchema(db) {
   if (ready.has(db)) return ready.get(db);
   const run = (async () => {
     const get = (key) => db.prepare('SELECT value FROM app_settings WHERE key=?').bind(key).first().catch(() => null);
-    if ((await get('schema_version'))?.value === '16') return;
-    const at = Number((await get('schema_step_16'))?.value || 0);
+    if ((await get('schema_version'))?.value === '17') return;
+    const at = Number((await get('schema_step_17'))?.value || 0);
     const part = SCHEMA.slice(at, at + STEP).map((s) => db.prepare(s));
     const next = at + STEP;
     part.push(next < SCHEMA.length
-      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_16',?)").bind(String(next))
-      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','16')"));
+      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_17',?)").bind(String(next))
+      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','17')"));
     const upgrade = () => Promise.all(["ALTER TABLE credit_accounts ADD COLUMN premium INTEGER NOT NULL DEFAULT 0 CHECK(premium>=0)", "ALTER TABLE credit_ledger ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'"].map((s) => db.prepare(s).run().catch(() => {})));
     if (at === 0) await upgrade(); // tsohon database
     await db.batch(part);
@@ -401,7 +415,7 @@ async function track(env, user, request) {
 }
 
 // ===== media =====
-const TYPES = { 'image/jpeg': 10, 'image/png': 10, 'image/webp': 10, 'video/mp4': 20 }; // MB; getFile na Bot API yana da iyakar 20MB
+const TYPES = { 'image/jpeg': 10, 'image/png': 10, 'image/webp': 10, 'video/mp4': 20, 'audio/mpeg': 20 }; // MB; getFile na Bot API yana da iyakar 20MB
 const tg = async (env, method, body) => {
   const r = await (env.FETCH || fetch)(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`,
     body instanceof FormData ? { method: 'POST', body } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -481,7 +495,7 @@ async function processJobs(env, onlyId = null) {
 async function serve(env, id) {
   // D1 yana karbar UNION guda 5 kacal, don haka ana amfani da OR EXISTS
   const where = ['featured_banners WHERE media_id=?1', 'trending_items WHERE media_id=?1', 'platform_categories WHERE media_id=?1', 'popular_services WHERE media_id=?1', 'ai_tools WHERE media_id=?1',
-    'ad_campaigns WHERE image_media=?1 OR video_media=?1 OR logo_media=?1', "app_settings WHERE key='logo_media' AND value=?1", 'profile_details WHERE avatar_media=?1 OR cover_media=?1', 'listings WHERE image_media=?1',
+    'ad_campaigns WHERE image_media=?1 OR video_media=?1 OR logo_media=?1', "app_settings WHERE key='logo_media' AND value=?1", 'profile_details WHERE avatar_media=?1 OR cover_media=?1', 'listings WHERE image_media=?1', 'listing_info WHERE media_id=?1', 'competitions WHERE image_media=?1',
     "post_media x JOIN posts p ON p.id=x.post_id WHERE x.media_id=?1 AND p.status='published'"];
   const used = (await one(env.DB, `SELECT ${where.map((w) => `EXISTS(SELECT 1 FROM ${w})`).join(' OR ')} x`, id)).x;
   const m = used && await one(env.DB, 'SELECT * FROM media_assets WHERE id=?', id);
@@ -1102,13 +1116,15 @@ async function pList(env, user, kind, key) {
 
 // ---- Posts da favorites ----
 async function pPosts(env, user, method, id, b) {
+  // Masu amfani suna wallafa abin da suka kirkira a app ne kawai. Rubutu kai tsaye: Main Admin, ko idan ya kunna free_posts
+  if (method === 'POST' && !String(env.SUPER_ADMIN_IDS || '').split(',').map((v) => v.trim()).includes(String(user.telegram_id)) && (await one(env.DB, "SELECT value FROM app_settings WHERE key='free_posts'"))?.value !== 'on') throw new HttpError(403, 'only_creations');
   if (method === 'POST' && id) {
     if (await one(env.DB, 'SELECT 1 x FROM removed_posts WHERE post_id=?', id)) throw new HttpError(403, 'content_removed');
     const draft = await one(env.DB, 'SELECT body FROM posts WHERE id=? AND user_id=?', id, user.id);
     if (draft) await checkText(env, user, draft.body);
   } else if (method === 'POST') await checkText(env, user, b.body);
   if (method === 'GET') return all(env.DB, `SELECT p.*, (SELECT COUNT(*) FROM favorites f WHERE f.post_id=p.id) saves FROM posts p WHERE user_id=? ORDER BY id DESC LIMIT 50`, user.id);
-  if (method === 'DELETE') { await env.DB.batch([env.DB.prepare('DELETE FROM favorites WHERE post_id=(SELECT id FROM posts WHERE id=? AND user_id=?)').bind(id, user.id), env.DB.prepare('DELETE FROM post_media WHERE post_id=(SELECT id FROM posts WHERE id=? AND user_id=?)').bind(id, user.id), env.DB.prepare('DELETE FROM posts WHERE id=? AND user_id=?').bind(id, user.id)]); return { ok: true }; }
+  if (method === 'DELETE') { await env.DB.batch([env.DB.prepare('DELETE FROM favorites WHERE post_id=(SELECT id FROM posts WHERE id=? AND user_id=?)').bind(id, user.id), ...['post_reactions', 'post_comments', 'post_shares'].map((n) => env.DB.prepare(`DELETE FROM ${n} WHERE post_id=(SELECT id FROM posts WHERE id=? AND user_id=?)`).bind(id, user.id)), env.DB.prepare('DELETE FROM post_media WHERE post_id=(SELECT id FROM posts WHERE id=? AND user_id=?)').bind(id, user.id), env.DB.prepare('DELETE FROM posts WHERE id=? AND user_id=?').bind(id, user.id)]); return { ok: true }; }
   if (id) { await run(env.DB, "UPDATE posts SET status='published',published_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='draft'", id, user.id); return { ok: true }; }
   const status = b.publish ? 'published' : 'draft';
   await run(env.DB, `INSERT INTO posts(user_id,body,status,published_at) VALUES(?,?,?,CASE WHEN ?='published' THEN CURRENT_TIMESTAMP END)`, user.id, pText(b.body, 1000, 1), status, status);
@@ -1120,7 +1136,7 @@ async function pFavorite(env, user, postId) {
   if (removed.meta.changes) return { saved: false };
   const post = await one(env.DB, "SELECT user_id FROM posts WHERE id=? AND status='published'", postId);
   if (!post) throw new HttpError(404, 'not_found');
-  await pPublic(env, user, post.user_id).then((p) => { if (!p.posts) throw new HttpError(403, 'private_profile'); });
+  if (post.user_id !== user.id) throw new HttpError(403, 'save_not_allowed'); // na wasu: Recreate kadai
   await run(env.DB, 'INSERT OR IGNORE INTO favorites(user_id,post_id) VALUES(?,?)', user.id, postId);
   return { saved: true };
 }
@@ -1451,9 +1467,21 @@ const svDataUrl = (bytes, mime) => {
   return `data:${mime};base64,${btoa(s)}`;
 };
 
+// Models na hoto suna fahimtar Turanci ne: ana juya bukatar zuwa cikakken prompt na Turanci (Workers AI kyauta)
+async function svEnglish(env, text) {
+  if (!env.AI || !text) return text;
+  try {
+    const r = await env.AI.run('@cf/openai/gpt-oss-20b', { max_tokens: 900, messages: [
+      { role: 'system', content: 'Rewrite the request as ONE clear English prompt for an image or video generator. The request may be in Hausa or another language. Keep every subject, number, colour, position, style and mood the user asked for. Keep any words that must appear in the picture inside quotes, spelled exactly as given. Do not add new subjects. Reply with the prompt only.' },
+      { role: 'user', content: text }] });
+    const out = String(r?.choices?.[0]?.message?.content ?? r?.response ?? r?.output?.filter((o) => o.type === 'message').flatMap((o) => o.content || []).map((c) => c.text || '').join('') ?? '').trim();
+    return out.length >= 3 && out.length <= 2000 ? out : text;
+  } catch (e) { console.error(e); return text; }
+}
+
 async function svText(env, svc, prompt, style, language) {
   const r = await svFetch(env)(`https://generativelanguage.googleapis.com/v1beta/models/${svc.model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: `You are a content writer. Write a ${style || 'short piece'} in ${language}. Refuse illegal, sexual, hateful or deceptive requests. Plain text only.` }] },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: `You are a content writer. Write a ${style || 'short piece'} in ${language}. Refuse illegal, sexual, hateful or deceptive requests. Plain text only. Follow every detail of the request exactly (topic, names, length, tone, format) and do not invent facts such as prices, dates or phone numbers.` }] },
       contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1500, ...JSON.parse(svc.extra || '{}') } }) });
   if (!r.ok) throw new Error(r.status === 429 ? 'provider_busy' : 'provider_error');
   const text = (await r.json()).candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
@@ -1511,8 +1539,8 @@ async function svGenerate(env, user, request) {
       const text = await svText(env, svc, prompt, style, language);
       await env.DB.batch([env.DB.prepare('UPDATE ai_usage SET result=? WHERE job_id=?').bind(text, job.id), env.DB.prepare("UPDATE generation_jobs SET status='completed' WHERE id=? AND status='processing'").bind(job.id)]);
     } else {
-      const full = [prompt || 'subtle natural movement', style && `Style: ${style}`].filter(Boolean).join('. ');
-      const input = { prompt: slug === 'logo-creator' ? `Professional logo design on a plain background. ${full}` : slug === 'flyer-designer' ? `Print ready flyer with clear readable text. ${full}` : slug === 'photo-editor' ? prompt : full,
+      const full = [(await svEnglish(env, prompt)) || 'subtle natural movement', style && `Style: ${style}`].filter(Boolean).join('. ');
+      const input = { prompt: slug === 'logo-creator' ? `Professional logo design on a plain background. ${full}` : slug === 'flyer-designer' ? `Print ready flyer with clear readable text. ${full}` : slug === 'photo-editor' ? await svEnglish(env, prompt) : full,
         ...(aspect && { aspect_ratio: aspect }), ...(spec.kind === 'video' && { resolution: '480p' }), ...(image && { [spec.needsImage]: image }), ...JSON.parse(svc.extra || '{}') };
       const p = await svReplicate(env, `models/${svc.model}/predictions`, { input });
       await run(env.DB, 'UPDATE ai_usage SET provider_ref=? WHERE job_id=?', String(p.id), job.id);
@@ -1593,17 +1621,77 @@ async function svAdmin(env, body, method, id, act) {
 
 // ---- Community: kowa yana gani, mai shi yana iya gogewa ----
 const soMedia = (id) => (id ? `/api/media/${id}` : null);
+const soFROM = 'FROM posts p JOIN user_profiles up ON up.user_id=p.user_id JOIN users u ON u.id=p.user_id LEFT JOIN profile_details d ON d.user_id=p.user_id LEFT JOIN user_settings s ON s.user_id=p.user_id';
+// Wanda ?1 zai iya gani
+const soSEE = `p.status='published' AND (p.user_id=?1 OR u.status='active' AND (COALESCE(s.visibility,'public')='public' AND COALESCE(s.who_posts,'everyone')='everyone'
+  OR COALESCE(s.visibility,'public')<>'private' AND COALESCE(s.who_posts,'everyone')<>'me' AND EXISTS(SELECT 1 FROM user_followers w WHERE w.follower_id=?1 AND w.followee_id=p.user_id AND w.status='accepted'))
+  AND NOT EXISTS(SELECT 1 FROM user_blocks k WHERE k.user_id=?1 AND k.blocked_id=p.user_id OR k.user_id=p.user_id AND k.blocked_id=?1))`;
+const soSCORE = '((SELECT COUNT(*) FROM post_reactions r WHERE r.post_id=p.id)+2*(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id)+3*(SELECT COUNT(*) FROM post_shares h WHERE h.post_id=p.id))';
+
+async function soFeed(env, user, q) {
+  const tab = q.get('tab') || 'community', page = Math.min(Math.max(Number(q.get('page')) || 0, 0), 50), size = 10, who = Number(q.get('user')) || 0;
+  const where = [soSEE];
+  if (q.get('fresh') === '1') where.push("p.published_at>datetime('now','-1 day')");
+  if (who) where.push('p.user_id=' + Math.trunc(who));
+  if (tab === 'following') where.push("EXISTS(SELECT 1 FROM user_followers f WHERE f.follower_id=?1 AND f.followee_id=p.user_id AND f.status='accepted')");
+  if (tab === 'trending') where.push("p.published_at>datetime('now','-7 days')");
+  const order = tab === 'trending' ? `${soSCORE} DESC,p.id DESC` : tab === 'foryou' ? `(p.published_at>datetime('now','-3 days')) DESC,${soSCORE} DESC,p.id DESC` : 'p.id DESC';
+  const rows = await all(env.DB, `SELECT p.id,p.body,p.published_at,p.user_id,COALESCE(d.display_name,up.first_name) author,d.avatar_media,d.verified,
+    EXISTS(SELECT 1 FROM memberships v WHERE v.user_id=p.user_id AND v.premium_until>datetime('now')) vip,x.media_id,x.kind,j.tool_slug tool,j.settings,
+    (SELECT COUNT(*) FROM post_reactions r WHERE r.post_id=p.id) reactions,(SELECT kind FROM post_reactions r WHERE r.post_id=p.id AND r.user_id=?1) mine_reaction,
+    (SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) comments,(SELECT COUNT(*) FROM post_shares h WHERE h.post_id=p.id) shares
+    ${soFROM} LEFT JOIN post_media x ON x.post_id=p.id LEFT JOIN generation_jobs j ON j.id=x.job_id WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${size} OFFSET ${page * size}`, user.id);
+  return {
+    posts: rows.map(({ user_id, media_id, avatar_media, settings, tool, ...p }) => {
+      let prompt = '';
+      try { prompt = JSON.parse(settings || '{}').prompt || ''; } catch {}
+      return { ...p, user_id, mine: user_id === user.id, media: soMedia(media_id), avatar: soMedia(avatar_media), recreate: tool && prompt ? { tool, prompt } : null };
+    }),
+    next: rows.length === size ? page + 1 : null,
+  };
+}
+
+// reaction, comment, share
+async function soPostAction(env, user, request, id, action, extra) {
+  const db = env.DB, m = request.method;
+  const post = await one(db, `SELECT p.id,p.user_id ${soFROM} WHERE ${soSEE} AND p.id=?2`, user.id, Number(id));
+  if (!post) throw new HttpError(404, 'not_found');
+  if (action === 'comments' && m === 'GET') {
+    const rows = await all(db, 'SELECT c.id,c.body,c.created_at,c.user_id,COALESCE(d.display_name,up.first_name) author FROM post_comments c JOIN user_profiles up ON up.user_id=c.user_id LEFT JOIN profile_details d ON d.user_id=c.user_id WHERE c.post_id=? ORDER BY c.id DESC LIMIT 30', post.id);
+    return json(rows.reverse().map(({ user_id, ...c }) => ({ ...c, canDelete: user_id === user.id || post.user_id === user.id })));
+  }
+  if (action === 'comments' && m === 'DELETE') {
+    await run(db, 'DELETE FROM post_comments WHERE id=?1 AND post_id=?2 AND (user_id=?3 OR ?4=1)', Number(extra), post.id, user.id, post.user_id === user.id ? 1 : 0);
+    return json({ ok: true });
+  }
+  if (m !== 'POST') throw new HttpError(404, 'not_found');
+  await rateLimit(db, `soc:${user.id}`, 30);
+  const body = await request.json().catch(() => ({}));
+  if (action === 'comments') {
+    const text = String(body.body || '').trim();
+    if (!text || text.length > 500) throw new HttpError(400, 'invalid_prompt');
+    await checkText(env, user, text);
+    await run(db, 'INSERT INTO post_comments(post_id,user_id,body) VALUES(?,?,?)', post.id, user.id, text);
+  } else if (action === 'react') {
+    if (['like', 'love', 'wow'].includes(body.kind)) await run(db, 'INSERT OR REPLACE INTO post_reactions(post_id,user_id,kind) VALUES(?,?,?)', post.id, user.id, body.kind);
+    else await run(db, 'DELETE FROM post_reactions WHERE post_id=? AND user_id=?', post.id, user.id);
+  } else if (action === 'share') await run(db, 'INSERT OR IGNORE INTO post_shares(post_id,user_id) VALUES(?,?)', post.id, user.id);
+  else throw new HttpError(404, 'not_found');
+  return json(await one(db, 'SELECT (SELECT COUNT(*) FROM post_reactions WHERE post_id=?1) reactions,(SELECT COUNT(*) FROM post_comments WHERE post_id=?1) comments,(SELECT COUNT(*) FROM post_shares WHERE post_id=?1) shares', post.id));
+}
 
 async function feedApi(env, user, request, parts) {
   const [a, b] = parts, m = request.method, db = env.DB;
-  if (m === 'GET' && !a) {
-    const before = Number(new URL(request.url).searchParams.get('before')) || 2e12;
-    const rows = await all(db, `SELECT p.id,p.body,p.published_at,p.user_id,COALESCE(d.display_name,up.first_name) author,x.media_id,x.kind FROM posts p
-      JOIN user_profiles up ON up.user_id=p.user_id JOIN users u ON u.id=p.user_id LEFT JOIN profile_details d ON d.user_id=p.user_id LEFT JOIN user_settings s ON s.user_id=p.user_id LEFT JOIN post_media x ON x.post_id=p.id
-      WHERE p.status='published' AND p.id<?2 AND (p.user_id=?1 OR u.status='active' AND COALESCE(s.visibility,'public')='public' AND COALESCE(s.who_posts,'everyone')='everyone'
-        AND NOT EXISTS(SELECT 1 FROM user_blocks k WHERE k.user_id=?1 AND k.blocked_id=p.user_id OR k.user_id=p.user_id AND k.blocked_id=?1))
-      ORDER BY p.id DESC LIMIT 15`, user.id, before);
-    return json({ posts: rows.map(({ user_id, media_id, ...p }) => ({ ...p, user_id, mine: user_id === user.id, media: soMedia(media_id) })), next: rows.length === 15 ? rows.at(-1).id : null });
+  if (m === 'GET' && !a) return json(await soFeed(env, user, new URL(request.url).searchParams));
+  if (m === 'GET' && a === 'stories') {
+    // Wadanda suka wallafa a cikin awa 24
+    const rows = await all(db, `SELECT p.user_id,COALESCE(d.display_name,up.first_name) author,d.avatar_media,MAX(p.id) latest ${soFROM} WHERE ${soSEE} AND p.published_at>datetime('now','-1 day') GROUP BY p.user_id ORDER BY latest DESC LIMIT 20`, user.id);
+    return json(rows.map(({ avatar_media, latest, user_id, ...r }) => ({ ...r, user_id, mine: user_id === user.id, avatar: soMedia(avatar_media) })));
+  }
+  if (a === 'post' && b) return soPostAction(env, user, request, b, parts[2], parts[3]);
+  if (m === 'GET' && a === 'mine') {
+    // Abubuwan da mai amfani ya kirkira wadanda bai wallafa ba
+    return json(await all(db, "SELECT j.id,j.title,j.tool_slug FROM generation_jobs j WHERE j.user_id=? AND j.status='completed' AND NOT EXISTS(SELECT 1 FROM post_media x WHERE x.job_id=j.id) ORDER BY j.created_at DESC LIMIT 20", user.id));
   }
   const job = async (id) => {
     const j = await one(db, "SELECT j.*,u.result FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.id=? AND j.user_id=? AND j.status='completed'", String(id), user.id);
@@ -1658,130 +1746,250 @@ async function feedApi(env, user, request, parts) {
 
 // ===== market =====
 
-// ---- Jobs, shago da sauran modules: ADMIN ne kawai yake wallafawa ----
+// ---- Modules (marketplace, jobs, entertainment, academy, business, games): ADMIN ne kawai yake wallafawa ----
+const mkTAGS = {
+  marketplace: ['channel', 'promotion', 'stars', 'premium', 'other'],
+  jobs: ['full-time', 'remote', 'freelance', 'internship'],
+  entertainment: ['videos', 'music', 'movies', 'comedy', 'news'],
+  academy: ['technology', 'business', 'skills'],
+  business: ['development', 'design', 'marketing', 'it'],
+  games: ['puzzle', 'sports', 'strategy', 'arcade', 'board', 'quiz'],
+};
+const mkPREMIUM = { 3: 1000, 6: 1500, 12: 2500 }; // farashin Telegram (Stars) da bot yake biya
+const mkMeta = (s) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
+const mkUrl = (m) => (m ? `/api/media/${m}` : null);
+const mkHttps = (v) => /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:\d+)?([/?#][^\s"'<>\\]*)?$/i.test(v);
+const mkLessons = (text) => String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 40).map((l) => { const i = l.indexOf('|'); return i < 0 ? { title: l, body: '' } : { title: l.slice(0, i).trim(), body: l.slice(i + 1).trim() }; });
+const mkCOLS = "l.id,l.category module,l.title,l.description,l.image_media,l.link,COALESCE(i.tag,'') tag,i.media_id,i.meta,COALESCE(i.featured,0) featured,COALESCE(i.views,0) views";
+const mkShape = ({ image_media, media_id, meta, ...x }) => ({ ...x, image: mkUrl(image_media), media: mkUrl(media_id), meta: mkMeta(meta) });
+const mkStatus = "CASE WHEN o.status='refunded' THEN 'cancelled' ELSE COALESCE(t.status,CASE WHEN s.delivered=1 THEN 'completed' ELSE 'pending' END) END";
+
 async function marketApi(env, user, request, parts) {
-  const [a] = parts, m = request.method, db = env.DB;
-  if (m === 'GET' && a === 'orders') return json(await all(db, "SELECT o.id,o.title,o.stars,o.status,s.delivered,o.paid_at FROM shop_orders s JOIN star_orders o ON o.id=s.order_id WHERE o.user_id=? AND o.status<>'pending' ORDER BY o.paid_at DESC LIMIT 30", user.id));
+  const [a, b] = parts, m = request.method, db = env.DB;
+  if (m === 'GET' && a === 'orders') return json(await all(db, `SELECT o.id,o.title,o.stars,${mkStatus} status,COALESCE(t.refund_asked,0) refund_asked,o.paid_at,t.completed_at FROM shop_orders s JOIN star_orders o ON o.id=s.order_id LEFT JOIN order_state t ON t.order_id=o.id WHERE o.user_id=? AND o.status<>'pending' ORDER BY o.paid_at DESC LIMIT 40`, user.id));
+  if (m === 'GET' && a === 'applications') return json(await all(db, 'SELECT j.status,j.created_at,l.title FROM job_apps j JOIN listings l ON l.id=j.listing_id WHERE j.user_id=? ORDER BY j.id DESC LIMIT 30', user.id));
+  if (m === 'GET' && a === 'item') {
+    const row = await one(db, `SELECT ${mkCOLS} FROM listings l LEFT JOIN listing_info i ON i.listing_id=l.id JOIN platform_categories c ON c.slug=l.category WHERE l.id=? AND l.is_active=1 AND c.is_visible=1 AND c.module_status<>'maintenance'`, b);
+    if (!row) throw new HttpError(404, 'not_found');
+    const seen = await run(db, "INSERT OR IGNORE INTO hub_views(listing_id,user_id,day) VALUES(?,?,date('now'))", row.id, user.id);
+    if (seen.meta.changes) await run(db, 'INSERT INTO listing_info(listing_id,views) VALUES(?,1) ON CONFLICT(listing_id) DO UPDATE SET views=views+1', row.id);
+    const item = mkShape(row);
+    item.packages = await all(db, 'SELECT p.id,p.name,p.stars,COALESCE(n.months,0) months FROM listing_packages p LEFT JOIN package_info n ON n.package_id=p.id WHERE p.listing_id=? AND p.is_active=1 ORDER BY p.stars', row.id);
+    if (row.module === 'academy') {
+      item.done = (await all(db, 'SELECT lesson FROM lesson_progress WHERE user_id=? AND listing_id=?', user.id, row.id)).map((x) => x.lesson);
+      item.lessons = mkLessons(item.meta.lessons);
+      delete item.meta.lessons;
+    }
+    if (row.module === 'jobs') item.applied = !!(await one(db, 'SELECT 1 x FROM job_apps WHERE listing_id=? AND user_id=?', row.id, user.id));
+    return json(item);
+  }
   if (m === 'GET') {
+    if (!Object.hasOwn(mkTAGS, a)) throw new HttpError(404, 'not_found');
     const admin = await adminFor(env, user).then((p) => p.includes('*') || p.includes('content'), () => false);
     const c = await one(db, 'SELECT title,module_status FROM platform_categories WHERE slug=? AND is_visible=1', a);
-    if (!c || c.module_status === 'maintenance') return json({ title: c?.title || null, items: [], admin });
-    const items = await all(db, 'SELECT id,title,description,image_media,link FROM listings WHERE category=? AND is_active=1 ORDER BY sort,id DESC LIMIT 40', a);
-    const packs = await all(db, 'SELECT p.id,p.listing_id,p.name,p.stars FROM listing_packages p JOIN listings l ON l.id=p.listing_id WHERE l.category=? AND l.is_active=1 AND p.is_active=1 ORDER BY p.stars', a);
-    return json({ title: c.title, admin, items: items.map(({ image_media, ...i }) => ({ ...i, image: image_media && `/api/media/${image_media}`, packages: packs.filter((p) => p.listing_id === i.id) })) });
+    if (!c || c.module_status === 'maintenance') return json({ title: c?.title || null, closed: true, items: [], tags: mkTAGS[a], admin });
+    const items = (await all(db, `SELECT ${mkCOLS},(SELECT MIN(stars) FROM listing_packages p WHERE p.listing_id=l.id AND p.is_active=1) from_stars,(SELECT COUNT(*) FROM lesson_progress g WHERE g.user_id=?1 AND g.listing_id=l.id) done
+      FROM listings l LEFT JOIN listing_info i ON i.listing_id=l.id WHERE l.category=?2 AND l.is_active=1 ORDER BY i.featured DESC,l.sort,l.id DESC LIMIT 60`, user.id, a)).map((r) => {
+      const x = mkShape(r);
+      if (a === 'academy') { x.lessons = mkLessons(x.meta.lessons).length; delete x.meta.lessons; }
+      return x;
+    });
+    return json({ title: c.title, tags: mkTAGS[a], admin, items });
   }
+  const body = m === 'POST' ? await request.json().catch(() => ({})) : {};
   if (m === 'POST' && a === 'order') {
     await rateLimit(db, `shop:${user.id}`, 6);
-    const b = await request.json().catch(() => ({}));
-    const p = await one(db, 'SELECT p.*,l.title FROM listing_packages p JOIN listings l ON l.id=p.listing_id WHERE p.id=? AND p.is_active=1 AND l.is_active=1', b.package_id);
-    if (!p) throw new HttpError(404, 'package_unavailable');
-    if (b.stars !== p.stars) throw new HttpError(409, 'price_changed');
-    const details = String(b.details || '').trim();
-    if (details.length < 3 || details.length > 200) throw new HttpError(400, 'details_required');
+    const p = await one(db, `SELECT p.*,l.title,COALESCE(i.tag,'') tag,l.category FROM listing_packages p JOIN listings l ON l.id=p.listing_id LEFT JOIN listing_info i ON i.listing_id=l.id WHERE p.id=? AND p.is_active=1 AND l.is_active=1`, body.package_id);
+    if (!p || p.tag === 'stars' || p.tag === 'channel') throw new HttpError(404, 'package_unavailable');
+    if (body.stars !== p.stars) throw new HttpError(409, 'price_changed');
+    let details = String(body.details || '').trim();
+    if (p.tag === 'premium') details = 'Telegram Premium for this account';
+    if (details.length < 3 || details.length > 500) throw new HttpError(400, 'details_required');
+    if (p.tag === 'promotion' && !/^https:\/\/t\.me\/[A-Za-z0-9_+/-]{3,100}$/.test(details)) throw new HttpError(400, 'group_link_required');
     const order = 'ST-' + crypto.randomUUID(), title = `${p.title}: ${p.name}`.slice(0, 32);
     await db.batch([
       db.prepare("INSERT INTO star_orders(id,user_id,kind,title,credits,days,stars) VALUES(?,?,'product',?,0,0,?)").bind(order, user.id, title, p.stars),
       db.prepare('INSERT INTO shop_orders(order_id,listing_id,details) VALUES(?,?,?)').bind(order, p.listing_id, details),
+      db.prepare("INSERT INTO order_state(order_id,status,package_id) VALUES(?,'pending',?)").bind(order, p.id),
     ]);
     const url = await stCall(env, 'createInvoiceLink', { title, description: `${p.title}: ${p.name}`.slice(0, 200), payload: order, provider_token: '', currency: 'XTR', prices: [{ label: title, amount: p.stars }] });
     return json({ url, order });
   }
+  if (m === 'POST' && a === 'refund') {
+    const r = await run(db, "UPDATE order_state SET refund_asked=1 WHERE order_id=? AND refund_asked=0 AND status IN('pending','processing') AND EXISTS(SELECT 1 FROM star_orders WHERE id=order_state.order_id AND user_id=? AND status='paid')", String(body.order), user.id);
+    if (!r.meta.changes) throw new HttpError(409, 'not_allowed');
+    await sfAlert(env, `↩️ Refund requested for order ${String(body.order).slice(0, 40)}. Open Admin > Marketplace & Modules.`);
+    return json({ ok: true });
+  }
+  if (m === 'POST' && a === 'apply') {
+    await rateLimit(db, `job:${user.id}`, 5);
+    const job = await one(db, "SELECT id,title,link FROM listings WHERE id=? AND category='jobs' AND is_active=1", body.id);
+    if (!job) throw new HttpError(404, 'not_found');
+    const v = ['name', 'phone', 'email', 'note'].map((k) => String(body[k] || '').trim());
+    if (v[0].length < 3 || v[0].length > 80 || !/^\+?[0-9 -]{7,18}$/.test(v[1]) || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v[2]) || v[2].length > 120 || v[3].length < 10 || v[3].length > 1500) throw new HttpError(400, 'fill_all_fields');
+    const r = await run(db, 'INSERT OR IGNORE INTO job_apps(listing_id,user_id,name,phone,email,note) VALUES(?,?,?,?,?,?)', job.id, user.id, ...v);
+    if (!r.meta.changes) throw new HttpError(409, 'already_applied');
+    await sfAlert(env, `💼 New application for ${job.title}. Open Admin > Marketplace & Modules.`);
+    return json({ ok: true });
+  }
+  if (m === 'POST' && a === 'lesson') {
+    const c = await one(db, "SELECT l.id,i.meta FROM listings l JOIN listing_info i ON i.listing_id=l.id WHERE l.id=? AND l.category='academy' AND l.is_active=1", body.id);
+    const n = Number(body.lesson);
+    if (!c || !Number.isInteger(n) || n < 0 || n >= mkLessons(mkMeta(c.meta).lessons).length) throw new HttpError(404, 'not_found');
+    await run(db, 'INSERT OR IGNORE INTO lesson_progress(user_id,listing_id,lesson) VALUES(?,?,?)', user.id, c.id, n);
+    return json({ ok: true });
+  }
   throw new HttpError(404, 'not_found');
 }
 
+const mkComplete = (db, order, userId, title) => db.batch([
+  db.prepare('UPDATE shop_orders SET delivered=1 WHERE order_id=?').bind(order),
+  db.prepare("INSERT INTO order_state(order_id,status,completed_at) VALUES(?,'completed',CURRENT_TIMESTAMP) ON CONFLICT(order_id) DO UPDATE SET status='completed',completed_at=CURRENT_TIMESTAMP").bind(order),
+  db.prepare('INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)').bind(userId, 'Order completed', `${title} has been completed.`),
+]);
+
+// Bayan an tabbatar da biya (webhook): Premium ana tura shi kai tsaye, sauran admin ne zai aiwatar
+const mkPaid = async (env, order) => {
+  const db = env.DB;
+  const s = await one(db, `SELECT s.details,o.title,o.stars,o.user_id,u.telegram_id,COALESCE(i.tag,'') tag,(SELECT n.months FROM order_state t JOIN package_info n ON n.package_id=t.package_id WHERE t.order_id=o.id) months
+    FROM shop_orders s JOIN star_orders o ON o.id=s.order_id JOIN users u ON u.id=o.user_id LEFT JOIN listing_info i ON i.listing_id=s.listing_id WHERE s.order_id=?`, order);
+  if (!s) return;
+  if (s.tag === 'premium' && mkPREMIUM[s.months]) {
+    try {
+      await stCall(env, 'giftPremiumSubscription', { user_id: s.telegram_id, month_count: s.months, star_count: mkPREMIUM[s.months] });
+      await mkComplete(db, order, s.user_id, s.title);
+      return;
+    } catch (e) { console.error(e); await sfAlert(env, `⚠️ Premium gift failed (check the bot's Stars balance): ${s.title}. Complete or cancel it in Admin.`); return; }
+  }
+  await sfAlert(env, `🛒 New order: ${s.title} (${s.stars} Stars). Details: ${s.details}. Open Admin > Marketplace & Modules.`);
+};
+
+const mkInt = (v, min, max) => { const n = Number(v || 0); if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, 'invalid_number'); return n; };
+const mkText = (v, max, min = 0) => { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new HttpError(400, 'invalid_text'); return s; };
+const mkMediaId = async (db, id, types) => {
+  if (!id) return null;
+  if (!(await one(db, `SELECT 1 x FROM media_assets WHERE id=? AND substr(mime,1,instr(mime,'/')-1) IN(${types.map(() => '?')})`, id, ...types))) throw new HttpError(400, 'invalid_media');
+  return id;
+};
+
 async function marketAdmin(env, b, method, kind, id, act) {
-  const db = env.DB, int = (v, min, max) => { const n = Number(v || 0); if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, 'invalid_number'); return n; };
-  const text = (v, max, min = 0) => { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new HttpError(400, 'invalid_text'); return s; };
-  if (method === 'GET') return {
-    categories: await all(db, 'SELECT slug,title FROM platform_categories ORDER BY sort_order'),
-    listings: await all(db, 'SELECT * FROM listings ORDER BY id DESC LIMIT 100'),
-    packages: await all(db, 'SELECT * FROM listing_packages ORDER BY listing_id,stars LIMIT 300'),
-    orders: await all(db, "SELECT o.id,o.user_id,o.title,o.stars,o.status,s.details,s.delivered,o.paid_at FROM shop_orders s JOIN star_orders o ON o.id=s.order_id WHERE o.status<>'pending' ORDER BY s.delivered,o.paid_at DESC LIMIT 50"),
-  };
+  const db = env.DB;
+  if (method === 'GET') {
+    return {
+      tags: mkTAGS, free_posts: (await setting(db, 'free_posts')) === 'on' ? 1 : 0,
+      backup: { on: (await setting(db, 'backup_enabled')) === 'on' && !!(await setting(db, 'backup_chat_id')), waiting: (await one(db, "SELECT COUNT(*) n FROM media_backup_jobs WHERE status<>'done'")).n },
+      listings: (await all(db, `SELECT l.id,l.category module,l.title,l.description,l.image_media,l.link,l.is_active,l.sort,COALESCE(i.tag,'') tag,i.media_id,i.meta,COALESCE(i.featured,0) featured,COALESCE(i.views,0) views FROM listings l LEFT JOIN listing_info i ON i.listing_id=l.id ORDER BY l.id DESC LIMIT 200`)).map((x) => ({ ...x, ...mkMeta(x.meta) })),
+      packages: await all(db, 'SELECT p.*,COALESCE(n.months,0) months FROM listing_packages p LEFT JOIN package_info n ON n.package_id=p.id ORDER BY p.listing_id,p.stars LIMIT 300'),
+      orders: await all(db, `SELECT o.id,o.user_id,o.title,o.stars,${mkStatus} status,COALESCE(t.refund_asked,0) refund_asked,s.details,o.paid_at FROM shop_orders s JOIN star_orders o ON o.id=s.order_id LEFT JOIN order_state t ON t.order_id=o.id WHERE o.status<>'pending' ORDER BY (${mkStatus}) IN('completed','cancelled'),o.paid_at DESC LIMIT 50`),
+      applications: await all(db, 'SELECT j.*,l.title job FROM job_apps j JOIN listings l ON l.id=j.listing_id ORDER BY j.id DESC LIMIT 40'),
+      totals: await one(db, `SELECT COUNT(*) orders,COALESCE(SUM(CASE WHEN o.status='paid' THEN o.stars END),0) stars,COALESCE(SUM(${mkStatus}='pending'),0) pending,COALESCE(SUM(${mkStatus}='completed'),0) completed FROM shop_orders s JOIN star_orders o ON o.id=s.order_id LEFT JOIN order_state t ON t.order_id=o.id WHERE o.status<>'pending'`),
+      popular: await all(db, "SELECT l.title,COUNT(*) orders FROM shop_orders s JOIN star_orders o ON o.id=s.order_id JOIN listings l ON l.id=s.listing_id WHERE o.status='paid' GROUP BY l.id ORDER BY orders DESC LIMIT 5"),
+    };
+  }
+  if (kind === 'settings') {
+    await run(db, "INSERT OR REPLACE INTO app_settings(key,value) VALUES('free_posts',?)", Number(b.free_posts) ? 'on' : 'off');
+    return { ok: true };
+  }
   if (kind === 'listing') {
-    const category = text(b.category, 40, 1), link = text(b.link, 300);
-    if (!(await one(db, 'SELECT 1 x FROM platform_categories WHERE slug=?', category))) throw new HttpError(400, 'invalid_choice');
-    if (link && !/^https:\/\/[^\s"'<>]+$/.test(link)) throw new HttpError(400, 'invalid_destination');
-    const image = b.image_media || null;
-    if (image && !(await one(db, "SELECT 1 x FROM media_assets WHERE id=? AND substr(mime,1,6)='image/'", image))) throw new HttpError(400, 'invalid_media');
-    const v = [category, text(b.title, 60, 2), text(b.description, 1000), image, link, Number(b.is_active) ? 1 : 0, int(b.sort, 0, 999)];
-    if (id) await run(db, 'UPDATE listings SET category=?,title=?,description=?,image_media=?,link=?,is_active=?,sort=? WHERE id=?', ...v, id);
-    else await run(db, 'INSERT INTO listings(category,title,description,image_media,link,is_active,sort) VALUES(?,?,?,?,?,?,?)', ...v);
-    if (v[5]) await run(db, "UPDATE platform_categories SET module_status='live' WHERE slug=? AND module_status='coming_soon'", category);
-  } else if (kind === 'package') {
-    const v = [int(b.listing_id, 1, 1e9), text(b.name, 40, 1), int(b.stars, 1, 100000), Number(b.is_active) ? 1 : 0];
-    if (id) await run(db, 'UPDATE listing_packages SET listing_id=?,name=?,stars=?,is_active=? WHERE id=?', ...v, id);
-    else await run(db, 'INSERT INTO listing_packages(listing_id,name,stars,is_active) VALUES(?,?,?,?)', ...v);
+    const module = mkText(b.module, 40, 1), tag = mkText(b.tag, 20), link = mkText(b.link, 300);
+    if (!Object.hasOwn(mkTAGS, module) || !mkTAGS[module].includes(tag)) throw new HttpError(400, 'invalid_choice');
+    if (link && !mkHttps(link)) throw new HttpError(400, 'invalid_destination');
+    if (module === 'games' && !link) throw new HttpError(400, 'game_link_required');
+    const image = await mkMediaId(db, b.image_media, ['image']), media = await mkMediaId(db, b.media_id, ['video', 'audio']);
+    const meta = {};
+    for (const [k, max] of [['company', 80], ['location', 80], ['salary', 60], ['badge', 10], ['requirements', 1000], ['duration', 60], ['terms', 1500], ['instructions', 1500], ['lessons', 8000], ['chat_id', 60]]) { const v = mkText(b[k], max); if (v) meta[k] = v; }
+    if (b.price) meta.price = mkInt(b.price, 1, 10000);
+    const v = [module, mkText(b.title, 60, 2), mkText(b.description, 1500), image, link, Number(b.is_active) ? 1 : 0, mkInt(b.sort, 0, 999)];
+    let row = id ? Number(id) : 0;
+    if (row) await run(db, 'UPDATE listings SET category=?,title=?,description=?,image_media=?,link=?,is_active=?,sort=? WHERE id=?', ...v, row);
+    else row = (await run(db, 'INSERT INTO listings(category,title,description,image_media,link,is_active,sort) VALUES(?,?,?,?,?,?,?)', ...v)).meta.last_row_id;
+    await run(db, 'INSERT INTO listing_info(listing_id,tag,media_id,meta,featured) VALUES(?,?,?,?,?) ON CONFLICT(listing_id) DO UPDATE SET tag=excluded.tag,media_id=excluded.media_id,meta=excluded.meta,featured=excluded.featured', row, tag, media, JSON.stringify(meta), Number(b.featured) ? 1 : 0);
+    return { ok: true, id: row };
+  }
+  if (kind === 'package') {
+    const listing = mkInt(b.listing_id, 1, 1e9), stars = mkInt(b.stars, 1, 100000), months = mkInt(b.months, 0, 12);
+    const info = await one(db, 'SELECT tag FROM listing_info WHERE listing_id=?', listing);
+    if (info?.tag === 'premium' && (!mkPREMIUM[months] || stars < mkPREMIUM[months])) throw new HttpError(400, 'premium_price_too_low');
+    const v = [listing, mkText(b.name, 40, 1), stars, Number(b.is_active) ? 1 : 0];
+    let row = id ? Number(id) : 0;
+    if (row) await run(db, 'UPDATE listing_packages SET listing_id=?,name=?,stars=?,is_active=? WHERE id=?', ...v, row);
+    else row = (await run(db, 'INSERT INTO listing_packages(listing_id,name,stars,is_active) VALUES(?,?,?,?)', ...v)).meta.last_row_id;
+    await run(db, 'INSERT OR REPLACE INTO package_info(package_id,months) VALUES(?,?)', row, months);
+  } else if (kind === 'channel' && id) {
+    // Hanyar Telegram ta hukuma: biyan wata-wata da Stars zuwa channel
+    const l = await one(db, "SELECT l.title,i.meta FROM listings l JOIN listing_info i ON i.listing_id=l.id WHERE l.id=? AND i.tag='channel'", id), meta = mkMeta(l?.meta);
+    if (!l || !meta.chat_id || !meta.price) throw new HttpError(400, 'channel_and_price_required');
+    let link;
+    try { link = (await stCall(env, 'createChatSubscriptionInviteLink', { chat_id: meta.chat_id, subscription_period: 2592000, subscription_price: meta.price, name: l.title.slice(0, 32) })).invite_link; }
+    catch { throw new HttpError(409, 'bot_must_be_channel_admin'); }
+    if (!link) throw new HttpError(409, 'bot_must_be_channel_admin');
+    await run(db, 'UPDATE listings SET link=? WHERE id=?', link, id);
+    return { ok: true, link };
   } else if (kind === 'delete' && id) {
-    await db.batch([db.prepare('DELETE FROM listing_packages WHERE listing_id=?').bind(id), db.prepare('DELETE FROM listings WHERE id=?').bind(id)]);
-  } else if (kind === 'order' && act === 'delivered') {
-    const o = await one(db, "SELECT o.user_id,o.title FROM shop_orders s JOIN star_orders o ON o.id=s.order_id WHERE s.order_id=? AND s.delivered=0 AND o.status='paid'", id);
-    if (!o) throw new HttpError(404, 'not_found');
-    await db.batch([db.prepare('UPDATE shop_orders SET delivered=1 WHERE order_id=?').bind(id), db.prepare('INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)').bind(o.user_id, 'Order delivered', `${o.title} has been delivered.`)]);
+    await db.batch(['DELETE FROM listing_packages WHERE listing_id=?', 'DELETE FROM listing_info WHERE listing_id=?', 'DELETE FROM listings WHERE id=?'].map((q) => db.prepare(q).bind(id)));
+  } else if (kind === 'order') {
+    const o = await one(db, `SELECT o.user_id,o.title,o.charge_id,u.telegram_id,${mkStatus} status FROM shop_orders s JOIN star_orders o ON o.id=s.order_id JOIN users u ON u.id=o.user_id LEFT JOIN order_state t ON t.order_id=o.id WHERE s.order_id=? AND o.status='paid'`, id);
+    if (!o || o.status === 'completed' && act !== 'cancel') throw new HttpError(404, 'not_found');
+    if (act === 'processing') await run(db, "INSERT INTO order_state(order_id,status) VALUES(?,'processing') ON CONFLICT(order_id) DO UPDATE SET status='processing'", id);
+    else if (act === 'completed') await mkComplete(db, id, o.user_id, o.title);
+    else if (act === 'cancel') {
+      await stCall(env, 'refundStarPayment', { user_id: o.telegram_id, telegram_payment_charge_id: o.charge_id });
+      await db.batch([db.prepare("UPDATE star_orders SET status='refunded' WHERE id=?").bind(id),
+        db.prepare("INSERT INTO order_state(order_id,status) VALUES(?,'cancelled') ON CONFLICT(order_id) DO UPDATE SET status='cancelled'").bind(id),
+        db.prepare('INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)').bind(o.user_id, 'Order cancelled', `${o.title} was cancelled and your Stars were returned.`)]);
+    } else throw new HttpError(404, 'not_found');
+  } else if (kind === 'application' && id) {
+    if (!['reviewed', 'accepted', 'rejected'].includes(act)) throw new HttpError(400, 'invalid_choice');
+    const j = await one(db, 'SELECT j.user_id,l.title FROM job_apps j JOIN listings l ON l.id=j.listing_id WHERE j.id=?', id);
+    if (!j) throw new HttpError(404, 'not_found');
+    await db.batch([db.prepare('UPDATE job_apps SET status=? WHERE id=?').bind(act, id), db.prepare('INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)').bind(j.user_id, 'Job application ' + act, j.title)]);
   } else throw new HttpError(404, 'not_found');
   return { ok: true };
 }
 
-const mkPaid = async (env, order) => {
-  const s = await one(env.DB, 'SELECT s.details,o.title,o.stars FROM shop_orders s JOIN star_orders o ON o.id=s.order_id WHERE s.order_id=?', order);
-  if (s) await sfAlert(env, `🛒 New order: ${s.title} (${s.stars} Stars). Details: ${s.details}. Open Admin > Jobs & Shop to deliver.`);
-};
+// ---- Games & Competition: wasanni na waje (link), gasa, leaderboard. Babu caca ko kudi ----
+const gmSTATE = "CASE WHEN datetime('now')<c.starts_at THEN 'upcoming' WHEN datetime('now')>c.ends_at THEN 'ended' ELSE 'open' END";
 
-// ---- Games: kyauta ne (ba a biyan kudi don wasa), sakamako server ne yake yanke, lada = credits na bonus ----
 async function gamesApi(env, user, request, parts) {
-  const [a] = parts, m = request.method, db = env.DB;
-  const on = (await setting(db, 'games_on')) === 'on';
-  const rewards = String(await setting(db, 'spin_rewards')).split(',').map(Number);
-  const perDay = Number(await setting(db, 'quiz_per_day')), prize = Number(await setting(db, 'quiz_reward'));
-  const state = async () => one(db, `SELECT EXISTS(SELECT 1 FROM game_plays WHERE user_id=?1 AND game='spin' AND ref=date('now')) spun,
-    (SELECT COUNT(*) FROM game_plays WHERE user_id=?1 AND game='quiz' AND day=date('now')) answered, COALESCE((SELECT balance FROM trial_credits WHERE user_id=?1),0) bonus`, user.id);
-  if (m === 'GET') {
-    await svTrial(env, user.id);
-    const s = await state();
-    const q = on && s.answered < perDay ? await one(db, "SELECT id,question,options FROM quiz_questions q WHERE is_active=1 AND NOT EXISTS(SELECT 1 FROM game_plays g WHERE g.user_id=? AND g.game='quiz' AND g.ref=CAST(q.id AS TEXT)) ORDER BY RANDOM() LIMIT 1", user.id) : null;
-    return json({ on, spun: !!s.spun, bonus: s.bonus, left: Math.max(perDay - s.answered, 0), prize, question: q && { ...q, options: JSON.parse(q.options) } });
+  const [a, b] = parts, m = request.method, db = env.DB;
+  if (m === 'GET' && !a) {
+    const comps = await all(db, `SELECT c.id,c.title,c.description,c.rules,c.image_media,c.starts_at,c.ends_at,c.published,c.listing_id,${gmSTATE} state,(SELECT COUNT(*) FROM comp_players p WHERE p.comp_id=c.id) players,EXISTS(SELECT 1 FROM comp_players p WHERE p.comp_id=c.id AND p.user_id=?) joined FROM competitions c WHERE c.is_active=1 ORDER BY c.ends_at DESC LIMIT 12`, user.id);
+    return json({ competitions: comps.map(({ image_media, ...c }) => ({ ...c, image: mkUrl(image_media) })) });
   }
-  if (!on) throw new HttpError(409, 'tool_unavailable');
-  await rateLimit(db, `game:${user.id}`, 20);
-  await svTrial(env, user.id);
-  const give = (reward) => [db.prepare('INSERT OR IGNORE INTO trial_credits(user_id,balance) VALUES(?,0)').bind(user.id), db.prepare('UPDATE trial_credits SET balance=balance+? WHERE user_id=?').bind(reward, user.id)];
-  if (a === 'spin') {
-    const reward = rewards[crypto.getRandomValues(new Uint32Array(1))[0] % rewards.length] || 0;
-    try { await db.batch([db.prepare("INSERT INTO game_plays(user_id,game,ref,day,reward) VALUES(?,'spin',date('now'),date('now'),?)").bind(user.id, reward), ...give(reward)]); }
-    catch { throw new HttpError(409, 'already_played'); }
-    return json({ reward, bonus: (await state()).bonus });
+  if (m === 'GET' && a === 'leaderboard') {
+    // Sakamakon da admin ya wallafa kawai
+    const rows = await all(db, `SELECT c.title,p.user_id,p.points,COALESCE(d.display_name,up.first_name) player FROM comp_players p JOIN competitions c ON c.id=p.comp_id AND c.published=1 AND c.is_active=1 JOIN user_profiles up ON up.user_id=p.user_id LEFT JOIN profile_details d ON d.user_id=p.user_id WHERE p.points>0 AND (?1 IS NULL OR c.id=?1) ORDER BY c.id DESC,p.points DESC LIMIT 60`, b || null);
+    return json(rows.map(({ user_id, ...r }) => ({ ...r, me: user_id === user.id })));
   }
-  if (a === 'quiz') {
+  if (m === 'POST' && a === 'join') {
+    await rateLimit(db, `game:${user.id}`, 10);
     const body = await request.json().catch(() => ({}));
-    const q = await one(db, 'SELECT * FROM quiz_questions WHERE id=? AND is_active=1', body.id);
-    if (!q) throw new HttpError(404, 'not_found');
-    if ((await state()).answered >= perDay) throw new HttpError(409, 'daily_limit');
-    const correct = Number(body.answer) === q.answer, reward = correct ? prize : 0;
-    try { await db.batch([db.prepare("INSERT INTO game_plays(user_id,game,ref,day,reward) VALUES(?,'quiz',?,date('now'),?)").bind(user.id, String(q.id), reward), ...give(reward)]); }
-    catch { throw new HttpError(409, 'already_played'); }
-    return json({ correct, reward, answer: q.answer, bonus: (await state()).bonus });
+    const c = await one(db, `SELECT c.id,${gmSTATE} state FROM competitions c WHERE c.id=? AND c.is_active=1`, body.id);
+    if (!c) throw new HttpError(404, 'not_found');
+    if (c.state === 'ended') throw new HttpError(409, 'competition_ended');
+    await run(db, 'INSERT OR IGNORE INTO comp_players(comp_id,user_id) VALUES(?,?)', c.id, user.id);
+    return json({ ok: true });
   }
   throw new HttpError(404, 'not_found');
 }
 
-async function gamesAdmin(env, b, method, id) {
+async function gamesAdmin(env, b, method, id, act) {
   const db = env.DB;
-  if (method === 'GET') return { settings: { games_on: (await setting(db, 'games_on')) === 'on' ? 1 : 0, spin_rewards: await setting(db, 'spin_rewards'), quiz_reward: await setting(db, 'quiz_reward'), quiz_per_day: await setting(db, 'quiz_per_day') },
-    questions: (await all(db, 'SELECT * FROM quiz_questions ORDER BY id DESC LIMIT 100')).map((q) => { const [a, c, d, e] = JSON.parse(q.options); return { ...q, a, b: c, c: d, d: e, answer: 'ABCD'[q.answer] }; }),
-    today: await one(db, "SELECT COUNT(*) plays, COALESCE(SUM(reward),0) credits FROM game_plays WHERE day=date('now')") };
-  const int = (v, max) => { const n = Number(v); if (v === '' || !Number.isInteger(n) || n < 0 || n > max) throw new HttpError(400, 'invalid_number'); return n; };
-  if (id === 'settings') {
-    const spin = String(b.spin_rewards || '').split(',').map((v) => int(v.trim(), 100));
-    if (spin.length < 2 || spin.length > 12) throw new HttpError(400, 'invalid_number');
-    const values = { games_on: Number(b.games_on) ? 'on' : 'off', spin_rewards: spin.join(','), quiz_reward: String(int(b.quiz_reward, 100)), quiz_per_day: String(int(b.quiz_per_day, 50)) };
-    await db.batch(Object.entries(values).map(([k, v]) => db.prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').bind(k, v)));
+  if (method === 'GET') return {
+    competitions: await all(db, 'SELECT c.*,(SELECT COUNT(*) FROM comp_players p WHERE p.comp_id=c.id) players FROM competitions c ORDER BY c.id DESC LIMIT 30'),
+    games: await all(db, "SELECT l.id,l.title,COALESCE(i.views,0) views FROM listings l LEFT JOIN listing_info i ON i.listing_id=l.id WHERE l.category='games' ORDER BY views DESC LIMIT 60"),
+    players: act || !id ? [] : await all(db, 'SELECT p.user_id,p.points,u.telegram_id,up.first_name FROM comp_players p JOIN users u ON u.id=p.user_id JOIN user_profiles up ON up.user_id=p.user_id WHERE p.comp_id=? ORDER BY p.points DESC,p.joined_at LIMIT 100', id),
+  };
+  if (act === 'score') {
+    const r = await run(db, 'UPDATE comp_players SET points=? WHERE comp_id=? AND user_id=?', mkInt(b.points, 0, 1e6), id, mkInt(b.user_id, 1, 1e12));
+    if (!r.meta.changes) throw new HttpError(404, 'not_found');
     return { ok: true };
   }
-  const options = [b.a, b.b, b.c, b.d].map((v) => String(v || '').trim()), question = String(b.question || '').trim(), answer = 'ABCD'.indexOf(String(b.answer));
-  if (question.length < 5 || question.length > 300 || options.some((o) => !o || o.length > 80) || answer < 0) throw new HttpError(400, 'invalid_text');
-  const v = [question, JSON.stringify(options), answer, Number(b.is_active) ? 1 : 0];
-  if (id === 'new') await run(db, 'INSERT INTO quiz_questions(question,options,answer,is_active) VALUES(?,?,?,?)', ...v);
-  else await run(db, 'UPDATE quiz_questions SET question=?,options=?,answer=?,is_active=? WHERE id=?', ...v, id);
+  const when = (v) => { const d = new Date(v); if (!v || Number.isNaN(d.getTime())) throw new HttpError(400, 'invalid_date'); return d.toISOString().slice(0, 19).replace('T', ' '); };
+  const v = [mkText(b.title, 60, 2), mkText(b.description, 500), mkText(b.rules, 3000), await mkMediaId(db, b.image_media, ['image']), b.listing_id ? mkInt(b.listing_id, 0, 1e9) : null, when(b.starts_at), when(b.ends_at), Number(b.is_active) ? 1 : 0, Number(b.published) ? 1 : 0];
+  if (v[6] <= v[5]) throw new HttpError(400, 'invalid_date');
+  if (id === 'new') await run(db, 'INSERT INTO competitions(title,description,rules,image_media,listing_id,starts_at,ends_at,is_active,published) VALUES(?,?,?,?,?,?,?,?,?)', ...v);
+  else await run(db, 'UPDATE competitions SET title=?,description=?,rules=?,image_media=?,listing_id=?,starts_at=?,ends_at=?,is_active=?,published=? WHERE id=?', ...v, id);
   return { ok: true };
 }
 
@@ -2628,7 +2836,7 @@ async function generate(env, user, request) {
   try {
     const [w, h] = SIZES[p.aspect], unit = p.resolution / Math.max(w, h);
     const flux = p.m.provider_model.includes('flux');
-    const input = { prompt: `${prompt}, ${STYLES[style]}`.slice(0, 2048) };
+    const input = { prompt: `${await svEnglish(env, prompt)}, ${STYLES[style]}`.slice(0, 2048) };
     if (flux) input.steps = p.quality === 'premium' ? p.m.steps_premium : p.m.steps_standard;
     else {
       Object.assign(input, { num_steps: p.quality === 'premium' ? p.m.steps_premium : p.m.steps_standard, width: Math.round((w * unit) / 8) * 8, height: Math.round((h * unit) / 8) * 8 });
@@ -3179,7 +3387,7 @@ async function control(env, user, request, parts) {
 
   if (a === 'market' || a === 'games') {
     need(a === 'market' ? 'content' : 'modules');
-    const r = a === 'market' ? await marketAdmin(env, b, m, id, act, parts[3]) : await gamesAdmin(env, b, m, id);
+    const r = a === 'market' ? await marketAdmin(env, b, m, id, act, parts[3]) : await gamesAdmin(env, b, m, id, act);
     if (m === 'POST') await log(a + '.update', act || id);
     return json(r);
   }
@@ -3508,7 +3716,7 @@ export default {
       if (pathname === '/api/version') {
         const page = await env.ASSETS?.fetch(new Request(new URL('/', request.url))).then((r) => r.text()).catch(() => '');
         const app = page?.match(/name="gn-version" content="([^"]+)"/)?.[1] || 'old';
-        return json({ worker: '1.0.0', index_html: app, ok: app === '1.0.0' });
+        return json({ worker: '1.1.0', index_html: app, ok: app === '1.1.0' });
       }
       await ensureSchema(env.DB);
       env = await kyEnv(env);
@@ -3537,7 +3745,7 @@ export default {
       if (parts[0] === 'flag') return await flagApi(env, user, request);
       if (parts[0] === 'ads') return await adsApi(env, user, request, parts.slice(1));
       if (parts[0] === 'admin' && parts[1] === 'control') return await control(env, user, request, parts.slice(2));
-      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.0.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
+      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.1.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
       if (parts[0] === 'explore' && request.method === 'GET') return json(await exploreData(env, new URL(request.url).searchParams.get('filter') || 'all'));
       if (parts[0] === 'search') { await rateLimit(env.DB, `s:${user.id}`, 60); return await searchApi(env, user, request, parts[1]); }
       if (parts[0] === 'events' && request.method === 'POST') return await track(env, user, request);
