@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="gn-version" content="0.9.0">
+<meta name="gn-version" content="1.0.0">
 <title>GOLDENNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -191,6 +191,9 @@ fieldset{border:1px solid #cfd2f5;border-radius:12px;padding:8px}legend{font-siz
 .ad{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--card,#fff);border:1.5px solid var(--gold);border-radius:18px;padding:22px 10px 10px;margin:10px 0}.ad-tag{position:absolute;top:5px;left:10px;font-size:9px;font-weight:700;color:var(--muted);text-transform:uppercase}.ad>span{flex:1 1 130px;min-width:0}.ad b{display:block;font-size:13.5px}.ad span small{display:block;font-size:11px;color:var(--muted)}.ad-img{width:100%;max-height:150px;object-fit:cover;border-radius:12px}.ad-card .ad-img,.ad-native .ad-img{width:64px;height:56px}.ad-logo{width:22px;height:22px;border-radius:6px;float:left;margin-right:5px}.ad .pill{font-size:12px}.ad-rep{position:absolute;top:2px;right:8px;font-size:11px;color:var(--muted)}
 .ad-over{position:fixed;inset:0;background:#070a3acc;z-index:60;display:grid;place-items:center;padding:16px}.ad-over>div{position:relative;width:100%;max-width:420px;max-height:92vh;overflow:auto;background:#fff;color:#10146b;border-radius:22px;padding:42px 14px 14px;text-align:center}.ad-over img,.ad-over video{width:100%;max-height:56vh;object-fit:contain;border-radius:14px}.ad-x{position:absolute;top:8px;right:10px;background:#eceeff;border-radius:16px;padding:5px 12px;font-weight:700}.ad-over.interstitial,.ad-over.video{padding:0}.ad-over.interstitial>div,.ad-over.video>div{max-width:520px;height:100%;max-height:none;border-radius:0;padding-top:calc(52px + var(--safe-top))}.ad-over.interstitial .ad-x,.ad-over.video .ad-x{top:calc(10px + var(--safe-top))}
 .sf-over{position:fixed;inset:0;background:#070a3acc;z-index:70;display:grid;place-items:center;padding:14px}.sf-over>div{width:100%;max-width:440px;max-height:90vh;overflow:auto;background:#fff;color:#10146b;border-radius:20px;padding:16px}.sf-over pre{white-space:pre-wrap;font:inherit;font-size:12.5px;margin:8px 0}.sf-over .chip{margin-top:8px}
+
+.cn-code{display:block;word-break:break-all;user-select:all;padding:6px 0;font-size:12px}.cn-items{max-height:240px;overflow:auto}.cn-items button{display:block;width:100%;text-align:left}.cn-text{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:12px}#ch-att{margin:6px 0}
+#app .pf-form label.check{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px}#app .pf-form label.check input{width:20px;height:20px;flex:none;margin:0}
 </style>
 </head><body>
 <main id="app"></main>
@@ -285,8 +288,8 @@ function renderHome() {
     <button class="icon" data-route="/notifications" aria-label="Notifications, ${data.unread} unread">${I.bell}${data.unread ? `<b>${data.unread > 99 ? '99+' : data.unread}</b>` : ''}</button>
     <button class="plain" data-route="/profile" aria-label="Profile">${avatar(u)}</button></header>
     <div class="welcome"><h1>${greeting()}, <span>${esc(u.first_name)}!</span> 👋</h1><p>Discover, create, learn and grow with GOLDENNOVA.</p></div>
-    <div class="so-links"><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games & rewards</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
-    <small class="so-ver">v0.9.0${data.version && data.version !== '0.9.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
+    <div class="so-links"><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games & rewards</button><button class="pill" data-route="/connections">🔗 Connections</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
+    <small class="so-ver">v1.0.0${data.version && data.version !== '1.0.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
     ${data.sections.map((k) => SECTIONS[k]?.(data) || '').join('')}`;
   app.querySelectorAll('.avatar img').forEach((i) => (i.onerror = () => i.remove()));
   carousel();
@@ -337,6 +340,7 @@ async function renderRoute() {
   else if (page === 'tool') slug === 'ai-image-creator' ? imageCreator(route) : serviceTool(route, slug);
   else if (page === 'chat') chatPage(route, slug);
   else if (page === 'community') community(route);
+  else if (page === 'connections') connectionsPage(route);
   else if (page === 'games') gamesPage(route);
   else if (page === 'creations') library(route);
   else if (page === 'creation') creation(route, slug);
@@ -861,7 +865,7 @@ async function gamesPage(route) {
   }));
 }
 // ---- AI Chat ----
-const CH_ERR = { insufficient_credits: 'Not enough credits. Buy more in Wallet.', trial_limit_today: 'Free trial limit reached for today.', daily_limit: 'Daily limit reached. Try again tomorrow.', free_limit_today: 'Free chats are used up for today. Try tomorrow or use a paid model.', provider_busy: 'The AI is busy. Nothing was charged. Try again.', provider_error: 'The AI did not answer. Nothing was charged.', job_in_progress: 'Wait for the current answer.', price_changed: 'The price changed. Reopen the chat.', tool_unavailable: 'This model is not available now.', rules_required: 'Accept the rules first.', content_not_allowed: 'This text breaks our rules.', feature_restricted: 'AI is restricted on your account.', rate_limited: 'Too fast. Wait a minute.' };
+const CH_ERR = { insufficient_credits: 'Not enough credits. Buy more in Wallet.', trial_limit_today: 'Free trial limit reached for today.', daily_limit: 'Daily limit reached. Try again tomorrow.', free_limit_today: 'Free chats are used up for today. Try tomorrow or use a paid model.', not_connected: 'Connect that account first.', reconnect_required: 'Disconnect and connect that account again.', connection_off: 'That connection is turned off.', connection_limit: 'Daily limit for this connection reached.', not_a_text_file: 'Only text files can be attached.', provider_busy: 'The AI is busy. Nothing was charged. Try again.', provider_error: 'The AI did not answer. Nothing was charged.', job_in_progress: 'Wait for the current answer.', price_changed: 'The price changed. Reopen the chat.', tool_unavailable: 'This model is not available now.', rules_required: 'Accept the rules first.', content_not_allowed: 'This text breaks our rules.', feature_restricted: 'AI is restricted on your account.', rate_limited: 'Too fast. Wait a minute.' };
 const CH_NAMES = { free: 'Free', standard: 'Standard', premium: 'Premium' };
 
 async function chatPage(route, id) {
@@ -875,7 +879,7 @@ async function chatPage(route, id) {
   const bubble = (role, text) => `<div class="ch-msg ${role}">${esc(text)}</div>`;
   app.innerHTML = header('AI Chat') + `<p class="ch-info">Credits: ${s.credits} · Free trial: ${s.trial}</p>
     <div id="ch-tiers"></div><div id="ch-log">${conv ? conv.messages.map((m) => bubble(m.role, m.content)).join('') : '<p class="empty">Ask me to write, explain, study or code. Do not type passwords or private data.</p>'}</div>
-    <form id="ch-form"><textarea name="text" rows="2" maxlength="4000" placeholder="Type your message…" aria-label="Message"></textarea><button class="pill">Send</button></form><p class="msg" role="status" id="ch-msg"></p>
+    <form id="ch-form"><textarea name="text" rows="2" maxlength="4000" placeholder="Type your message…" aria-label="Message"></textarea><button class="pill">Send</button></form><div id="ch-att"></div><p class="msg" role="status" id="ch-msg"></p>
     <div id="ch-list">${conv ? `<button type="button" class="chip" data-route="/chat">＋ New chat</button> <button type="button" class="chip" id="ch-del">🗑 Delete this chat</button>` : s.conversations.length ? '<h3>Your chats</h3>' + s.conversations.map((c) => `<button type="button" class="chip ch-old" data-route="/chat/${esc(c.id)}">${esc(c.title)}</button>`).join('') : ''}</div>`;
   const f = app.querySelector('#ch-form'), log = app.querySelector('#ch-log'), msg = app.querySelector('#ch-msg'), box = app.querySelector('#ch-tiers');
   const draw = () => {
@@ -883,6 +887,25 @@ async function chatPage(route, id) {
     f.querySelector('button').disabled = !tier;
   };
   draw();
+  let attach = null;
+  const att = app.querySelector('#ch-att');
+  const drawAtt = () => {
+    att.innerHTML = attach ? `<button type="button" class="chip on" data-drop>📎 ${esc(attach.name)} ✕</button><small class="ch-cost">This will be sent to the AI provider.</small>`
+      : s.sources.map((x) => `<button type="button" class="chip" data-src="${x.provider}">📎 ${esc(x.name)}</button>`).join(' ');
+  };
+  drawAtt();
+  att.onclick = (e) => {
+    if (e.target.closest('[data-drop]')) { attach = null; return drawAtt(); }
+    const b = e.target.closest('[data-src]');
+    if (b) cnPick(att, 'connect', b.dataset.src, (item) => { attach = { provider: b.dataset.src, id: item.id, name: item.name }; drawAtt(); });
+  };
+  const canSave = s.sources.some((x) => x.provider === 'google_drive');
+  const addSave = (el, text) => {
+    if (!canSave) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = 'Save to Drive'; el.after(b);
+    b.onclick = async () => { b.disabled = true; try { await api('connect/google_drive/save', { method: 'POST', timeout: 30000, body: JSON.stringify({ name: text.slice(0, 40), text }) }); b.textContent = 'Saved ✓'; } catch (err) { b.textContent = CH_ERR[err.code] || 'Could not save'; b.disabled = false; } };
+  };
+  log.querySelectorAll('.ch-msg.assistant').forEach((el) => addSave(el, el.textContent));
   box.onclick = (e) => { const b = e.target.closest('[data-tier]'); if (b) { tier = ready.find((t) => t.tier === b.dataset.tier); localStorage.setItem('gn_tier', tier.tier); draw(); } };
   app.querySelector('#ch-del')?.addEventListener('click', async () => { if (await confirmBox('Delete this chat?')) { await api('chat/' + conv.id, { method: 'DELETE' }); go('/chat'); } });
   let convId = conv?.id || null;
@@ -895,10 +918,11 @@ async function chatPage(route, id) {
     log.insertAdjacentHTML('beforeend', bubble('user', text) + '<div class="ch-msg assistant ch-wait">…</div>');
     log.lastElementChild.scrollIntoView({ block: 'nearest' });
     try {
-      const r = await api('chat/send', { method: 'POST', timeout: 60000, body: JSON.stringify({ conv_id: convId, tier: tier.tier, text, expected_price: tier.price, key: crypto.randomUUID() }) });
+      const r = await api('chat/send', { method: 'POST', timeout: 60000, body: JSON.stringify({ conv_id: convId, tier: tier.tier, text, expected_price: tier.price, key: crypto.randomUUID(), ...(attach && { attach: { provider: attach.provider, id: attach.id } }) }) });
       if (current !== route) return;
-      convId = r.conv_id; f.reset();
+      convId = r.conv_id; f.reset(); attach = null; drawAtt();
       log.querySelector('.ch-wait').outerHTML = bubble('assistant', r.reply || '') + `<small class="ch-cost">${r.credits ? r.credits + ' credit(s) used' : 'Free'} · ${r.tokens} tokens</small>`;
+      addSave(log.lastElementChild, r.reply || '');
       if (!tier.price) { tier.left = Math.max(tier.left - 1, 0); draw(); }
     } catch (err) {
       log.querySelector('.ch-wait')?.previousElementSibling.remove(); log.querySelector('.ch-wait')?.remove();
@@ -906,6 +930,70 @@ async function chatPage(route, id) {
     }
     btn.disabled = false;
   };
+}
+// ---- Connections ----
+const CN_ERR = { wrong_code: 'Wrong or expired code.', connection_off: 'This connection is turned off.', not_connected: 'Connect it first.', reconnect_required: 'Disconnect and connect again.', connection_limit: 'Daily limit reached.', connection_limit_reached: 'You have the most connections allowed. Disconnect one first.', provider_error: 'The service did not answer.', provider_busy: 'The service is busy. Try later.', tool_unavailable: 'Not available yet.', not_a_text_file: 'Only text files can be read.', invite_app_to_channel: 'Invite the app to that Slack channel first.', invalid_email: 'Check the email address.', content_not_allowed: 'This text breaks our rules.', feature_restricted: 'This is restricted on your account.', rules_required: 'Accept the rules first.', rate_limited: 'Too fast. Wait a minute.' };
+const cnErr = (e) => CN_ERR[e.code] || 'Something went wrong.';
+const cnCall = (path, body = {}) => api(path, { method: 'POST', body: JSON.stringify(body), timeout: 40000 });
+
+async function cnPick(el, base, provider, pick) {
+  el.querySelector('.cn-items')?.remove();
+  const box = document.createElement('div'); box.className = 'cn-items'; box.textContent = 'Loading…'; el.append(box);
+  try {
+    const { items } = await cnCall(`${base}/${provider}/list`);
+    box.innerHTML = items.map((x, i) => `<button type="button" class="chip" data-item="${i}">${esc(x.name)}</button>`).join('') || '<p class="empty">Nothing found.</p>';
+    box.onclick = (e) => { const b = e.target.closest('[data-item]'); if (!b) return; e.stopPropagation(); box.remove(); pick(items[b.dataset.item]); };
+  } catch (e) { box.textContent = cnErr(e); }
+}
+
+function cnCard(card, base, p, reload, use) {
+  const el = document.createElement('div'); card.append(el);
+  const note = document.createElement('p'); note.className = 'msg'; note.setAttribute('role', 'status');
+  const button = (text, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = text; el.append(b); b.onclick = async () => { b.disabled = true; note.textContent = ''; try { await fn(); } catch (e) { note.textContent = cnErr(e); } b.disabled = false; }; return b; };
+  if (p.connected) {
+    el.insertAdjacentHTML('beforeend', `<p>Connected ✓ ${esc(p.label)} · today ${p.used}/${p.limit}</p>`);
+    if (p.provider === 'gmail') {
+      el.insertAdjacentHTML('beforeend', `<form class="pf-form"><input name="to" type="email" placeholder="To" required><input name="subject" maxlength="150" placeholder="Subject" required><textarea name="text" rows="3" maxlength="4000" placeholder="Message" required></textarea><button class="pill">Send email</button></form>`);
+      const f = el.querySelector('form');
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const v = { to: f.elements.to.value.trim(), subject: f.elements.subject.value, text: f.elements.text.value };
+        if (!(await pfAsk(`Send this email to ${v.to}?`))) return;
+        const b = f.querySelector('button'); b.disabled = true;
+        try { await cnCall(`${base}/gmail/send`, { ...v, approved: true }); f.reset(); note.textContent = 'Sent ✓'; } catch (err) { note.textContent = cnErr(err); }
+        b.disabled = false;
+      };
+    } else button('Browse', () => cnPick(el, base, p.provider, async (item) => {
+      if (use) return use(item);
+      try { const r = await cnCall(`${base}/${p.provider}/read`, { id: item.id }); el.querySelector('.cn-text')?.remove(); el.insertAdjacentHTML('beforeend', `<div class="cn-text"><b>${esc(item.name)}</b>\n${esc(r.text)}</div>`); } catch (e) { note.textContent = cnErr(e); }
+    }));
+    button('Disconnect', async () => { if (!(await pfAsk('Disconnect ' + p.name + '?'))) return; const r = await cnCall(`${base}/${p.provider}/disconnect`); if (!r.revoked) await pfAsk('Our copy of the token is deleted. You can also remove GOLDENNOVA in your ' + p.name + ' account settings.'); reload(); });
+  } else if (p.ready && (p.on ?? true)) {
+    const form = () => {
+      if (el.querySelector('form')) return;
+      el.insertAdjacentHTML('beforeend', '<form class="pf-form"><p>Approve in the browser, then type the code it shows. Never accept a code from someone else.</p><input name="code" maxlength="8" autocomplete="off" placeholder="8-character code" required><button class="pill">Finish connecting</button></form>');
+      const f = el.querySelector('form');
+      f.onsubmit = async (e) => { e.preventDefault(); try { await cnCall(base + '/confirm', { code: f.elements.code.value }); reload(); } catch (err) { note.textContent = cnErr(err); } };
+    };
+    button('Connect', async () => { const { url } = await cnCall(`${base}/${p.provider}/start`); form(); tg?.openLink ? tg.openLink(url) : open(url, '_blank', 'noopener'); });
+    button('I have a code', async () => form());
+  } else el.insertAdjacentHTML('beforeend', `<p class="empty">${p.ready ? 'Turned off.' : 'Add the keys first.'}</p>`);
+  el.append(note);
+}
+
+async function connectionsPage(route) {
+  app.innerHTML = header('Connections') + skeleton;
+  let d;
+  try { d = await api('connect'); } catch (e) { if (current === route) app.innerHTML = header('Connections') + fail(e); return; }
+  if (current !== route) return;
+  app.innerHTML = header('Connections') + `<p class="ch-info">We never ask for your password. <a href="#" id="cn-privacy">Privacy policy</a></p><div id="cn-list">${d.providers.length ? '' : '<p class="empty">No connections are open yet.</p>'}</div>`;
+  app.querySelector('#cn-privacy').onclick = (e) => { e.preventDefault(); const u = location.origin + '/api/privacy'; tg?.openLink ? tg.openLink(u) : open(u, '_blank', 'noopener'); };
+  for (const p of d.providers) {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<b>${esc(p.name)}</b><small>${esc(p.can)}</small>`;
+    app.querySelector('#cn-list').append(card);
+    cnCard(card, 'connect', p, () => { if (current === route) renderRoute(); });
+  }
 }
 // ---- Wallet ----
 const fmt = (n, d) => { const s = String(Math.abs(n)).padStart(d + 1, '0'); return (n < 0 ? '-' : '') + s.slice(0, s.length - d).replace(/\B(?=(\d{3})+$)/g, ',') + (d ? '.' + s.slice(-d) : ''); };
@@ -1662,7 +1750,7 @@ const axBtn = (el, text, fn, ask) => { const b = document.createElement('button'
 const axList = (el, items, label, route) => axHtml(el, `<div>${items.map((x) => `<button class="card pf-ticket" data-route="${route(x)}">${label(x)}</button>`).join('') || '<p class="empty">Nothing here yet.</p>'}</div>`);
 
 const AX_QUICK = [['overview', 'Dashboard Overview'], ['users', 'Users & Permissions'], ['theme', 'Themes & Branding'], ['ads', 'Ads Manager'], ['modules', 'Modules & Content'], ['finance', 'Wallet & Finance'], ['ai', 'AI Management'], ['support', 'Support & Issues'], ['system', 'Cloudflare & Backup'], ['security', 'Security & Audit Logs']];
-const AX_MORE = [['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['market', 'Jobs & Shop'], ['games', 'Games & Rewards'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
+const AX_MORE = [['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Jobs & Shop'], ['games', 'Games & Rewards'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
 const AX_LATER = ['Entertainment', 'Learning Academy', 'Business Services Hub'];
 const axTitle = (k) => [...AX_QUICK, ...AX_MORE].find((x) => x[0] === k)?.[1] || { user: 'User', ticket: 'Support Ticket', ad: 'Campaign', advertisers: 'Advertisers', search: 'Search', all: 'All Sections' }[k] || 'Admin';
 
@@ -1748,9 +1836,13 @@ const AX = {
       <div>${names.map(([k, n]) => `<label class="aa-src"><input type="checkbox" value="${k}"${k === 'app' || k === 'errors' ? ' checked' : ''}> ${n}</label>`).join('')}</div>
       <input type="text" class="so-cap" id="aa-path" placeholder="GitHub file to read (optional), e.g. worker.js"><input type="text" class="so-cap" id="aa-find" placeholder="Text to find in that file (optional)">
       <textarea class="so-cap" id="aa-q" rows="3" maxlength="2000" placeholder="Ask, e.g. Why are requests failing?"></textarea>
+      <div id="aa-att"></div>
       <button type="button" class="pill" id="aa-ask">Ask AI</button> <button type="button" class="chip" id="aa-data">Show data only</button> <button type="button" class="chip" id="aa-clear">Clear chat</button><pre id="aa-out"></pre></div>`);
     const q = (s) => box.querySelector(s), out = q('#aa-out');
-    const input = () => ({ sources: [...box.querySelectorAll('.aa-src input:checked')].map((x) => x.value), path: q('#aa-path').value.trim(), find: q('#aa-find').value.trim(), question: q('#aa-q').value.trim() });
+    let picked = null;
+    try { picked = JSON.parse(sessionStorage.getItem('gn_aa_att')); } catch {}
+    if (picked) { q('#aa-att').innerHTML = `<button type="button" class="chip on">📎 ${esc(picked.name)} ✕</button>`; q('#aa-att button').onclick = () => { picked = null; sessionStorage.removeItem('gn_aa_att'); q('#aa-att').innerHTML = ''; }; }
+    const input = () => ({ ...(picked && { attach: { provider: picked.provider, id: picked.id } }), sources: [...box.querySelectorAll('.aa-src input:checked')].map((x) => x.value).concat(picked ? ['connected_item'] : []), path: q('#aa-path').value.trim(), find: q('#aa-find').value.trim(), question: q('#aa-q').value.trim() });
     const busy = async (fn) => { out.textContent = 'Working…'; try { await fn(); } catch (e) { out.textContent = e.code === 'tool_unavailable' ? 'That AI model is not ready. Choose the free model below.' : e.code === 'daily_limit' ? 'Daily spending limit reached.' : 'Failed: ' + (e.code || 'network'); } };
     q('#aa-ask').onclick = () => busy(async () => {
       const v = input(), r = await api('admin/control/assistant/ask', { method: 'POST', body: JSON.stringify(v), timeout: 60000 });
@@ -1763,6 +1855,19 @@ const AX = {
     for (const [name, label] of [['pause_ai', 'Pause all AI'], ['resume_ai', 'Resume AI'], ['stop_paid_models', 'Turn OFF paid chat models'], ['retry_backups', 'Retry failed backups']]) axBtn(acts, label, async () => { await axPost('control/assistant/action', { name, approved: true }); reload(); }, label + '?');
     axHtml(body, '<h3 class="pf-h">Settings</h3>');
     axForm(body, [['adminai_tier', 'Model used by Admin AI', 'select', ['free', 'standard', 'premium']], ['github_repo', 'GitHub repository (owner/name)'], ['cf_account_id', 'Cloudflare Account ID'], ['cf_script_name', 'Worker name']], d.settings, 'Save', async (v) => { await axPost('control/assistant/settings', v); reload(); });
+  },
+  async connections(body, id, me, reload) {
+    const d = await axGet('control/connections');
+    axHtml(body, `<div class="card"><b>Register your apps with these</b><small>Redirect URI</small><code class="cn-code">${esc(d.redirect_uri)}</code><small>Privacy policy link</small><code class="cn-code">${esc(d.privacy_url)}</code><p>Then paste each Client ID and secret under API Keys.</p><button type="button" class="chip" data-route="/admin/keys">API Keys</button></div>`);
+    axCard(body, 'Already connected by token', [['GitHub', d.github ? 'Key added ✓' : 'Add GITHUB_TOKEN'], ['Cloudflare', d.cloudflare ? 'Key added ✓' : 'Add CLOUDFLARE_API_TOKEN']]);
+    for (const p of d.providers) {
+      const c = axCard(body, esc(p.name), [['Keys', p.ready ? 'Added ✓' : 'Not added'], ['Users connected', p.users], ['This month', `${p.month_calls} calls · ${p.month_items} items · ${p.month_seconds}s`]]);
+      cnCard(c, 'admin/control/connections', p, reload, (item) => { sessionStorage.setItem('gn_aa_att', JSON.stringify({ provider: p.provider, id: item.id, name: item.name })); go('/admin/assistant'); });
+      const fields = [['admin_on', 'ON for Admin', 'check'], ...(p.admin_only ? [] : [['user_on', 'ON for Users', 'check']]), ['daily_calls', 'Calls per day (each person)', 'num']];
+      axForm(c, fields, p, 'Save', async (v) => { await axPost('control/connections/' + p.provider, v); reload(); });
+    }
+    axHtml(body, '<h3 class="pf-h">Limits and privacy policy</h3>');
+    axForm(body, [['conn_max_per_user', 'Most connections per user', 'num'], ['privacy_text', 'Privacy policy text', 'area']], d.settings, 'Save', async (v) => { await axPost('control/connections/settings', v); reload(); });
   },
   async keys(body, id, me, reload) {
     const list = await axGet('control/keys');
