@@ -1,4 +1,4 @@
-# GOLDENNOVA 1.1.0: yadda za a saita
+# GOLDENNOVA 1.2.0: yadda za a saita
 
 ## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
 ```
@@ -29,6 +29,26 @@ Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga 
 7. Admin > Games & Rewards: kyaututtuka da tambayoyi.
 8. Admin > Ads: Create campaign > format popup > hoto > Save > bude shi > Publish now.
    Mutum yana ganin popup sau 3 a rana, da tazarar minti 30. Canza "min gap" idan kana gwaji.
+
+## Sabo a 1.2.0: Build Studio da Star balance
+
+Home → **🏗 Build Studio**. Database yana sabunta kansa a buɗewar farko (jira kaɗan).
+
+### Abin da za ka saita (sau ɗaya)
+1. Admin → **Telegram Stars** → haɗa bot (idan ba ka riga ka yi ba), in ba haka deposit ba zai shiga ba.
+2. Admin → **🏗 Build Studio** → *Prices (USD)*: darajar Star ɗaya (farko $0.013), riba % (50), risk % (10), kuɗin deploy ($5), full hosting ($15), hosting na wata ($5), revisions (2), support (kwana 14).
+3. *Work types, prices and questions*: kuɗin AI, kuɗin aiki, kwanaki da tambayoyin kowane aiki. **Farashin farko ƙiyasi ne, ka duba su kafin ka karɓi customer.**
+
+### Yadda yake aiki
+- Ka saita farashi da **dala**, app yana mayar da shi **Stars**. Customer Stars kaɗai yake gani.
+- Customer yana **Add Stars**, abin da ya saka shi ne balance ɗinsa. Daga balance yake biya.
+- Customer ya cika form → ka duba → ka aika farashi → ya biya → ka **Authorize** → Development → Testing → Quality review → **Deliver** (link ko fayil) → ya karɓa ko ya nemi gyara.
+- **Refund / Reject**: Stars suna komawa balance ɗinsa, ba a buƙatar bayanan banki.
+- Mayar da deposit zuwa Telegram: Admin → Telegram Stars, sai idan bai kashe Stars ɗin ba.
+- **Managed hosting**: ana cire kuɗin wata daga balance. Idan babu, bayan kwana 7 za a sanar da kai ka dakatar da aikin (app ba ya kashe server na waje da kansa). Customer zai iya dakatar da biyan.
+
+### Abin da BAI yi ba tukuna
+AI **ba ya gina** aikin da kansa. *AI analysis* shawara ce kawai ga admin (yana amfani da model ɗin Admin AI). Ginawa kai ne ko ma'aikatanka. Injin ginawa na AI mataki ne na gaba.
 
 ## Sabo a 1.1.0: Marketplace, Games, Jobs, Community
 
