@@ -212,9 +212,7 @@ const SCHEMA = [
  "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro,usd_in,usd_out) VALUES('text-content-ai',40,0,'deepseek','deepseek-v4-flash',1500,300000,1200000),('chat:standard',30,0,'deepseek','deepseek-v4-flash',0,300000,1200000),('chat:premium',10,1,'gemini','gemini-3.1-flash-lite',0,250000,1500000),('chat:premium',20,0,'deepseek','deepseek-v4-flash',0,300000,1200000)",
  "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro) VALUES('ai-image-creator',10,0,'together','black-forest-labs/FLUX.1-schnell',3000),('ai-image-creator',20,0,'fal','fal-ai/flux/schnell',4000),('logo-creator',10,0,'fal','fal-ai/recraft/v3/text-to-image',40000),('photo-editor',10,0,'fal','fal-ai/flux-kontext/dev',30000),('flyer-designer',10,0,'fal','fal-ai/ideogram/v3',60000)",
  "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro) VALUES('ai-video-creator',10,0,'fal','alibaba/wan-3.0/text-to-video',250000),('motion-poster',10,0,'fal','alibaba/wan-3.0/image-to-video',250000),('ai-music-maker',10,0,'fal','fal-ai/lyria3',80000),('ai-music-maker',20,0,'fal','fal-ai/ace-step/prompt-to-audio',10000)",
- "ALTER TABLE notifications ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0",
- "UPDATE notifications SET pushed=1",
- "CREATE INDEX IF NOT EXISTS notifications_push ON notifications(id) WHERE pushed=0",
+ "CREATE TABLE IF NOT EXISTS gift_codes(code TEXT PRIMARY KEY, stars INTEGER NOT NULL, max_uses INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, expires_at TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;"
 ];
@@ -225,14 +223,18 @@ function ensureSchema(db) {
   if (ready.has(db)) return ready.get(db);
   const run = (async () => {
     const get = (key) => db.prepare('SELECT value FROM app_settings WHERE key=?').bind(key).first().catch(() => null);
-    if ((await get('schema_version'))?.value === '19') return;
-    const at = Number((await get('schema_step_19'))?.value || 0);
+    if ((await get('schema_version'))?.value === '20') return;
+    const at = Number((await get('schema_step_20'))?.value || 0);
     const part = SCHEMA.slice(at, at + STEP).map((s) => db.prepare(s));
     const next = at + STEP;
     part.push(next < SCHEMA.length
-      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_19',?)").bind(String(next))
-      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','19')"));
-    const upgrade = () => Promise.all(["ALTER TABLE credit_accounts ADD COLUMN premium INTEGER NOT NULL DEFAULT 0 CHECK(premium>=0)", "ALTER TABLE credit_ledger ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'"].map((s) => db.prepare(s).run().catch(() => {})));
+      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_20',?)").bind(String(next))
+      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','20')"));
+    const upgrade = () => Promise.all(["ALTER TABLE credit_accounts ADD COLUMN premium INTEGER NOT NULL DEFAULT 0 CHECK(premium>=0)", "ALTER TABLE credit_ledger ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'"].map((s) => db.prepare(s).run().catch(() => {}))).then(() => addPushed());
+    // ALTER ba ya maimaituwa: sau daya kawai. Tsofaffin sanarwa ba a sake tura su
+    const addPushed = () => db.prepare('ALTER TABLE notifications ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0').run()
+      .then(() => db.prepare('UPDATE notifications SET pushed=1').run()).catch(() => {})
+      .then(() => db.prepare('CREATE INDEX IF NOT EXISTS notifications_push ON notifications(id) WHERE pushed=0').run()).catch(() => {});
     if (at === 0) await upgrade(); // tsohon database
     await db.batch(part);
     if (next >= SCHEMA.length) await upgrade(); // sabon database
@@ -584,7 +586,7 @@ const obTABLES = {
   star_wallet: '*', star_moves: '*', star_orders: '*', credit_accounts: '*', credit_ledger: '*', memberships: '*',
   wallet_accounts: '*', wallet_ledger: '*', wallet_transactions: '*', wallet_withdrawals: 'tx_id,payout_ref,reason',
   bs_types: '*', bs_forms: '*', bs_projects: '*', bs_extras: '*', listings: '*', listing_packages: '*', shop_orders: '*',
-  ai_services: '*', ai_tiers: '*', ai_routes: '*',
+  gift_codes: '*', ai_services: '*', ai_tiers: '*', ai_routes: '*',
 };
 
 async function dbBackup(env, steps = 3, force = false) {
@@ -2064,8 +2066,9 @@ async function marketApi(env, user, request, parts) {
     if (!row) throw new HttpError(404, 'not_found');
     const seen = await run(db, "INSERT OR IGNORE INTO hub_views(listing_id,user_id,day) VALUES(?,?,date('now'))", row.id, user.id);
     if (seen.meta.changes) await run(db, 'INSERT INTO listing_info(listing_id,views) VALUES(?,1) ON CONFLICT(listing_id) DO UPDATE SET views=views+1', row.id);
-    const item = mkShape(row);
+    const item = mkShape(row), ds = await dsGet(db);
     item.packages = await all(db, 'SELECT p.id,p.name,p.stars,COALESCE(n.months,0) months FROM listing_packages p LEFT JOIN package_info n ON n.package_id=p.id WHERE p.listing_id=? AND p.is_active=1 ORDER BY p.stars', row.id);
+    if (!['premium', 'stars'].includes(item.tag)) item.packages = item.packages.map((p) => ({ ...p, was: p.stars, stars: dsApply(ds, 'market', p.stars) }));
     if (row.module === 'academy') {
       item.done = (await all(db, 'SELECT lesson FROM lesson_progress WHERE user_id=? AND listing_id=?', user.id, row.id)).map((x) => x.lesson);
       item.lessons = mkLessons(item.meta.lessons);
@@ -2079,9 +2082,11 @@ async function marketApi(env, user, request, parts) {
     const admin = await adminFor(env, user).then((p) => p.includes('*') || p.includes('content'), () => false);
     const c = await one(db, 'SELECT title,module_status FROM platform_categories WHERE slug=? AND is_visible=1', a);
     if (!c || c.module_status === 'maintenance') return json({ title: c?.title || null, closed: true, items: [], tags: mkTAGS[a], admin });
+    const ds = await dsGet(db);
     const items = (await all(db, `SELECT ${mkCOLS},(SELECT MIN(stars) FROM listing_packages p WHERE p.listing_id=l.id AND p.is_active=1) from_stars,(SELECT COUNT(*) FROM lesson_progress g WHERE g.user_id=?1 AND g.listing_id=l.id) done
       FROM listings l LEFT JOIN listing_info i ON i.listing_id=l.id WHERE l.category=?2 AND l.is_active=1 ORDER BY i.featured DESC,l.sort,l.id DESC LIMIT 60`, user.id, a)).map((r) => {
       const x = mkShape(r);
+      if (x.from_stars && !['premium', 'stars'].includes(x.tag)) x.from_stars = dsApply(ds, 'market', x.from_stars);
       if (a === 'academy') { x.lessons = mkLessons(x.meta.lessons).length; delete x.meta.lessons; }
       return x;
     });
@@ -2092,6 +2097,7 @@ async function marketApi(env, user, request, parts) {
     await rateLimit(db, `shop:${user.id}`, 6);
     const p = await one(db, `SELECT p.*,l.title,COALESCE(i.tag,'') tag,l.category FROM listing_packages p JOIN listings l ON l.id=p.listing_id LEFT JOIN listing_info i ON i.listing_id=l.id WHERE p.id=? AND p.is_active=1 AND l.is_active=1`, body.package_id);
     if (!p || p.tag === 'stars' || p.tag === 'channel') throw new HttpError(404, 'package_unavailable');
+    if (!['premium', 'stars'].includes(p.tag)) p.stars = dsApply(await dsGet(db), 'market', p.stars);
     if (body.stars !== p.stars) throw new HttpError(409, 'price_changed');
     let details = String(body.details || '').trim();
     if (p.tag === 'premium') details = 'Telegram Premium for this account';
@@ -3218,6 +3224,126 @@ async function complaints(env, admin, isProtected, b, method, id) {
   return { ok: true };
 }
 
+// ===== gifts =====
+
+// ---- Balance, giveaway da discount: main admin ne kawai. Kowane canji sabon layi ne a ledger (ba a goge tarihi) ----
+const gfInt = (v, min, max) => { const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, 'invalid_number'); return n; };
+const gfKey = (v) => { const k = String(v || ''); if (!/^[A-Za-z0-9-]{8,64}$/.test(k)) throw new HttpError(400, 'invalid_choice'); return k; };
+const gfNote = (v) => { const s = String(v || '').trim(); if (s.length < 3 || s.length > 100) throw new HttpError(400, 'reason_required'); return s; };
+
+/** Stars da aka bayar kyauta: ba a iya mayar da su zuwa Telegram ko sayen abin da ke cin Stars na gaske */
+const gfGifted = async (db, userId) => Math.max((await one(db, "SELECT SUM(delta) n FROM star_moves WHERE user_id=? AND type IN('gift','adjust')", userId))?.n || 0, 0);
+
+async function dsGet(db) {
+  const d = JSON.parse((await setting(db, 'discount')) || '{}');
+  return d.pct && (!d.until || d.until >= new Date().toISOString().slice(0, 10)) ? d : null;
+}
+/** area: market | packs | studio */
+const dsApply = (d, area, stars) => (d?.[area] ? Math.max(1, Math.ceil((stars * (100 - d.pct)) / 100)) : stars);
+
+async function gfRedeem(env, user, body) {
+  const db = env.DB, code = String(body.code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9-]{6,24}$/.test(code)) throw new HttpError(404, 'invalid_code');
+  const ref = `code:${code}:${user.id}`, got = 'EXISTS(SELECT 1 FROM star_moves WHERE ref=?)';
+  if (await one(db, 'SELECT 1 x FROM star_moves WHERE ref=?', ref)) throw new HttpError(409, 'code_already_used');
+  try {
+    await db.batch([
+      db.prepare('INSERT OR IGNORE INTO star_wallet(user_id,balance) VALUES(?,0)').bind(user.id),
+      db.prepare("INSERT INTO star_moves(user_id,delta,type,ref,note) SELECT ?,stars,'gift',?,'Gift code '||code FROM gift_codes WHERE code=? AND active=1 AND used<max_uses AND (expires_at IS NULL OR expires_at>=date('now'))").bind(user.id, ref, code),
+      db.prepare(`UPDATE star_wallet SET balance=balance+(SELECT stars FROM gift_codes WHERE code=?) WHERE user_id=? AND ${got}`).bind(code, user.id, ref),
+      db.prepare(`UPDATE gift_codes SET used=used+1 WHERE code=? AND ${got}`).bind(code, ref),
+    ]);
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e.message))) throw new HttpError(409, 'code_already_used');
+    throw e;
+  }
+  const move = await one(db, 'SELECT delta FROM star_moves WHERE ref=?', ref);
+  if (!move) throw new HttpError(404, 'invalid_code');
+  return { ok: true, stars: move.delta };
+}
+
+const gfFind = async (db, who) => {
+  const q = String(who || '').trim().replace(/^@/, '');
+  if (!/^(\d{1,20}|[A-Za-z0-9_]{3,40})$/.test(q)) throw new HttpError(400, 'invalid_username');
+  const u = await one(db, `SELECT u.id,u.telegram_id,p.first_name,p.username FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id WHERE ${/^\d+$/.test(q) ? 'u.telegram_id=?' : 'lower(p.username)=lower(?)'}`, q);
+  if (!u) throw new HttpError(404, 'user_not_found');
+  const b = await one(db, 'SELECT (SELECT balance FROM star_wallet WHERE user_id=?1) stars,(SELECT balance FROM credit_accounts WHERE user_id=?1) standard,(SELECT premium FROM credit_accounts WHERE user_id=?1) premium', u.id);
+  return { ...u, stars: b.stars || 0, standard: b.standard || 0, premium: b.premium || 0, moves: await all(db, 'SELECT delta,type,note,created_at FROM star_moves WHERE user_id=? ORDER BY id DESC LIMIT 10', u.id) };
+};
+
+async function gfAdmin(env, b, method, what, act) {
+  const db = env.DB;
+  if (method === 'GET') {
+    if (what === 'user') return gfFind(db, act);
+    return { discount: JSON.parse((await setting(db, 'discount')) || '{}'), codes: await all(db, 'SELECT * FROM gift_codes ORDER BY created_at DESC LIMIT 30'),
+      totals: await one(db, "SELECT COALESCE(SUM(CASE WHEN type='gift' THEN delta END),0) gifted,COALESCE(SUM(CASE WHEN type='adjust' THEN delta END),0) adjusted FROM star_moves") };
+  }
+  if (what === 'adjust') {
+    const u = await gfFind(db, b.who), kind = ['stars', 'standard', 'premium'].includes(b.kind) ? b.kind : null;
+    const amount = gfInt(b.amount, -1000000, 1000000), key = gfKey(b.key), note = gfNote(b.note);
+    if (!kind || !amount) throw new HttpError(400, 'invalid_choice');
+    if (u[kind] + amount < 0) throw new HttpError(409, 'balance_too_low');
+    const ref = 'adm:' + key;
+    try {
+      if (kind === 'stars') await db.batch([
+        db.prepare('INSERT OR IGNORE INTO star_wallet(user_id,balance) VALUES(?,0)').bind(u.id),
+        db.prepare('INSERT INTO star_moves(user_id,delta,type,ref,note) VALUES(?,?,?,?,?)').bind(u.id, amount, amount > 0 ? 'gift' : 'adjust', ref, note),
+        db.prepare('UPDATE star_wallet SET balance=balance+? WHERE user_id=?').bind(amount, u.id), // CHECK(balance>=0)
+      ]);
+      else {
+        const col = kind === 'premium' ? 'premium' : 'balance';
+        await db.batch([
+          db.prepare('INSERT OR IGNORE INTO credit_accounts(user_id,balance) VALUES(?,0)').bind(u.id),
+          db.prepare("INSERT INTO credit_ledger(user_id,delta,reason,ref,kind) VALUES(?,?,'admin',?,?)").bind(u.id, amount, ref, kind),
+          db.prepare(`UPDATE credit_accounts SET ${col}=${col}+? WHERE user_id=?`).bind(amount, u.id),
+        ]);
+      }
+    } catch (e) {
+      if (/UNIQUE/i.test(String(e.message))) throw new HttpError(409, 'already_done');
+      if (/CHECK/i.test(String(e.message))) throw new HttpError(409, 'balance_too_low');
+      throw e;
+    }
+    const name = kind === 'stars' ? 'Stars' : kind + ' AI Credits';
+    await run(db, 'INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)', u.id, amount > 0 ? '🎁 You received a gift' : 'Balance corrected', `${amount > 0 ? '+' : ''}${amount} ${name}. ${note}`);
+    return gfFind(db, String(u.telegram_id));
+  }
+  if (what === 'all') { // giveaway ga kowa
+    const stars = gfInt(b.stars, 1, 10000), key = gfKey(b.key), note = gfNote(b.note), premium = Number(b.premium) ? 1 : 0;
+    const who = `u.status='active'${premium ? " AND EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=u.id AND m.premium_until>datetime('now'))" : ''}`;
+    const from = `all:${key}:`, to = `all:${key};`, mine = 'user_id IN(SELECT user_id FROM star_moves WHERE ref>=? AND ref<?)';
+    try {
+      const r = await db.batch([
+        db.prepare(`INSERT INTO star_moves(user_id,delta,type,ref,note) SELECT u.id,?,'gift',?||u.id,? FROM users u WHERE ${who}`).bind(stars, from, note),
+        db.prepare(`INSERT OR IGNORE INTO star_wallet(user_id,balance) SELECT u.id,0 FROM users u WHERE ${who}`),
+        db.prepare(`UPDATE star_wallet SET balance=balance+? WHERE ${mine}`).bind(stars, from, to),
+        db.prepare("INSERT INTO notifications(user_id,title,body) SELECT user_id,'🎁 Gift from GOLDENNOVA',? FROM star_moves WHERE ref>=? AND ref<?").bind(`+${stars} Stars. ${note}`, from, to),
+      ]);
+      return { ok: true, people: r[0].meta.changes };
+    } catch (e) {
+      if (/UNIQUE/i.test(String(e.message))) throw new HttpError(409, 'already_done');
+      throw e;
+    }
+  }
+  if (what === 'code') {
+    const code = String(b.code || '').trim().toUpperCase() || 'GN' + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
+    if (act === 'off') { await run(db, 'UPDATE gift_codes SET active=0 WHERE code=?', code); return { ok: true }; }
+    if (!/^[A-Z0-9-]{6,24}$/.test(code)) throw new HttpError(400, 'invalid_code');
+    const until = String(b.expires_at || '').trim();
+    if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new HttpError(400, 'invalid_date');
+    try { await run(db, 'INSERT INTO gift_codes(code,stars,max_uses,expires_at) VALUES(?,?,?,?)', code, gfInt(b.stars, 1, 10000), gfInt(b.max_uses, 1, 100000), until || null); }
+    catch (e) { if (/UNIQUE/i.test(String(e.message))) throw new HttpError(409, 'already_exists'); throw e; }
+    return { ok: true, code };
+  }
+  if (what === 'discount') {
+    const pct = gfInt(b.pct || 0, 0, 90), until = String(b.until || '').trim();
+    if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new HttpError(400, 'invalid_date');
+    const d = { pct, until, market: Number(b.market) ? 1 : 0, packs: Number(b.packs) ? 1 : 0, studio: Number(b.studio) ? 1 : 0 };
+    await run(db, "INSERT OR REPLACE INTO app_settings(key,value) VALUES('discount',?)", JSON.stringify(d));
+    return { ok: true };
+  }
+  throw new HttpError(404, 'not_found');
+}
+
 // ===== studio =====
 
 // ---- GOLDENNOVA Build Studio: oda, farashi a USD -> Stars, Star balance, amincewar Admin ----
@@ -3410,7 +3536,7 @@ async function studioApi(env, user, request, parts) {
     const p = await mine(b);
     const t = await one(db, 'SELECT * FROM bs_types WHERE id=?', p.type_id);
     const files = await all(db, 'SELECT media_id,name,from_admin FROM bs_files WHERE project_id=?', p.id);
-    return json({ ...bsPublic(p), delivery_link: bsDONE.includes(p.status) ? p.delivery_link : '', type: t.name, category: bsCATS[t.category], delivery_names: bsDELIVERY, balance: await bsBalance(db, user.id),
+    return json({ ...bsPublic(p), delivery_link: bsDONE.includes(p.status) ? p.delivery_link : '', type: t.name, category: bsCATS[t.category], delivery_names: bsDELIVERY, pay_stars: dsApply(await dsGet(db), 'studio', p.price_stars || 0), balance: await bsBalance(db, user.id),
       questions: ['draft', 'needs_info'].includes(p.status) ? await bsQuestions(db, t) : [], files: files.filter((f) => !f.from_admin || bsDONE.includes(p.status)),
       extras: await all(db, 'SELECT id,title,stars,status FROM bs_extras WHERE project_id=? ORDER BY id', p.id),
       notes: await all(db, "SELECT kind,body,created_at FROM bs_notes WHERE project_id=? AND kind<>'admin' ORDER BY id DESC LIMIT 30", p.id) });
@@ -3472,11 +3598,12 @@ async function studioApi(env, user, request, parts) {
   const inStatus = (...s) => { if (!s.includes(p.status)) throw new HttpError(409, 'not_allowed'); };
   if (a === 'pay') {
     inStatus('quoted');
-    if (body.stars !== p.price_stars) throw new HttpError(409, 'price_changed');
-    await bsSpend(db, user.id, p.price_stars, `pay:${p.id}`, `Project ${p.id}: ${p.name}`, "SELECT 1 FROM bs_projects WHERE id=? AND status='quoted' AND price_stars=?", [p.id, p.price_stars], [
-      db.prepare("UPDATE bs_projects SET status='paid',paid_stars=paid_stars+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='quoted' AND price_stars=?").bind(p.price_stars, p.id, p.price_stars),
-      bsNote(db, p.id, 'status', `Paid ${p.price_stars} Stars. Waiting for the team to start.`)]);
-    await sfAlert(env, `⭐ ${p.id} is paid (${p.price_stars} Stars). Authorize development when ready.`);
+    const due = dsApply(await dsGet(db), 'studio', p.price_stars);
+    if (body.stars !== due) throw new HttpError(409, 'price_changed');
+    await bsSpend(db, user.id, due, `pay:${p.id}`, `Project ${p.id}: ${p.name}`, "SELECT 1 FROM bs_projects WHERE id=? AND status='quoted' AND price_stars=?", [p.id, p.price_stars], [
+      db.prepare("UPDATE bs_projects SET status='paid',paid_stars=paid_stars+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='quoted' AND price_stars=?").bind(due, p.id, p.price_stars),
+      bsNote(db, p.id, 'status', `Paid ${due} Stars. Waiting for the team to start.`)]);
+    await sfAlert(env, `⭐ ${p.id} is paid (${due} Stars). Authorize development when ready.`);
   } else if (a === 'extra') {
     const x = await one(db, "SELECT * FROM bs_extras WHERE id=? AND project_id=? AND status='pending'", body.extra, p.id);
     if (!x) throw new HttpError(404, 'not_found');
@@ -3646,18 +3773,20 @@ async function starsApi(env, user, request, parts) {
   const [a, id] = parts;
   if (request.method === 'GET' && !a) {
     const c = await one(env.DB, "SELECT (SELECT balance FROM credit_accounts WHERE user_id=?1) standard,(SELECT premium FROM credit_accounts WHERE user_id=?1) premium,(SELECT premium_until FROM memberships WHERE user_id=?1 AND premium_until>datetime('now')) premium_until", user.id);
-    return json({ balance: (await one(env.DB, 'SELECT balance FROM star_wallet WHERE user_id=?', user.id))?.balance || 0, standard: c.standard || 0, premium: c.premium || 0, premium_until: c.premium_until, packages: await all(env.DB, 'SELECT id,kind,title,credits,days,stars FROM star_packages WHERE is_active=1 ORDER BY stars') });
+    return json({ balance: (await one(env.DB, 'SELECT balance FROM star_wallet WHERE user_id=?', user.id))?.balance || 0, standard: c.standard || 0, premium: c.premium || 0, premium_until: c.premium_until, packages: await dsGet(env.DB).then(async (d) => (await all(env.DB, 'SELECT id,kind,title,credits,days,stars FROM star_packages WHERE is_active=1 ORDER BY stars')).map((p) => ({ ...p, was: p.stars, stars: dsApply(d, 'packs', p.stars) }))) });
   }
   if (request.method === 'GET' && a === 'order') {
     const o = await one(env.DB, 'SELECT status FROM star_orders WHERE id=? AND user_id=?', id, user.id);
     if (!o) throw new HttpError(404, 'not_found');
     return json(o);
   }
+  if (request.method === 'POST' && a === 'redeem') { await rateLimit(env.DB, `rc:${user.id}`, 5); return json(await gfRedeem(env, user, await request.json().catch(() => ({})))); }
   if (request.method === 'POST' && a === 'pay') return json(await stPayBalance(env, user, await request.json().catch(() => ({}))));
   if (request.method === 'POST' && a === 'invoice') {
     const b = await request.json().catch(() => ({}));
     const p = await one(env.DB, 'SELECT * FROM star_packages WHERE id=? AND is_active=1', b.package_id);
     if (!p) throw new HttpError(404, 'package_unavailable');
+    p.stars = dsApply(await dsGet(env.DB), 'packs', p.stars);
     if (b.stars !== p.stars) throw new HttpError(409, 'price_changed');
     const order = 'ST-' + crypto.randomUUID();
     await run(env.DB, 'INSERT INTO star_orders(id,user_id,kind,title,credits,days,stars) VALUES(?,?,?,?,?,?,?)', order, user.id, p.kind, p.title, p.credits, p.days, p.stars);
@@ -3717,6 +3846,10 @@ async function stPayBalance(env, user, b) {
   const o = await one(env.DB, "SELECT * FROM star_orders WHERE id=? AND user_id=? AND status='pending' AND kind<>'balance' AND created_at>datetime('now','-1 hour')", String(b.order || ''), user.id);
   if (!o) throw new HttpError(404, 'not_found');
   if (b.stars !== o.stars) throw new HttpError(409, 'price_changed');
+  if (o.kind === 'product' && await one(env.DB, "SELECT 1 x FROM shop_orders s JOIN listing_info i ON i.listing_id=s.listing_id WHERE s.order_id=? AND i.tag='premium'", o.id)) {
+    const have = (await one(env.DB, 'SELECT balance FROM star_wallet WHERE user_id=?', user.id))?.balance || 0;
+    if (have - await gfGifted(env.DB, user.id) < o.stars) throw new HttpError(409, 'gift_stars_not_allowed');
+  }
   const open = "EXISTS(SELECT 1 FROM star_orders WHERE id=? AND status='pending')";
   try {
     await env.DB.batch([
@@ -3811,6 +3944,8 @@ async function starsAdmin(env, request, b, parts) {
     const o = await one(db, "SELECT o.*,u.telegram_id FROM star_orders o JOIN users u ON u.id=o.user_id WHERE o.id=? AND o.status='paid'", id);
     if (!o) throw new HttpError(404, 'not_found');
     if (o.kind === 'balance') {
+      const have = (await one(db, 'SELECT balance FROM star_wallet WHERE user_id=?', o.user_id))?.balance || 0, gift = await gfGifted(db, o.user_id);
+      if (gift && have - gift < o.stars) throw new HttpError(409, 'balance_includes_gifts');
       // Mayar da deposit: sai idan Stars din suna nan a balance. Ana fara cirewa don kada a kashe su a tsakiya
       const took = await run(db, 'UPDATE star_wallet SET balance=balance-? WHERE user_id=? AND balance>=?', o.stars, o.user_id, o.stars);
       if (!took.meta.changes) throw new HttpError(409, 'insufficient_stars');
@@ -4155,6 +4290,12 @@ async function control(env, user, request, parts) {
     return json(r);
   }
 
+  if (a === 'gifts') {
+    if (!owner) throw new HttpError(403, 'main_admin_only');
+    const r = await gfAdmin(env, b, m, id, act);
+    if (m === 'POST') await log('gifts.' + id, String(b.who || b.code || act || ''));
+    return json(r);
+  }
   if (a === 'providers') {
     if (!owner) throw new HttpError(403, 'main_admin_only');
     const out = await rtAdmin(env, b, m, id, act);
@@ -4481,7 +4622,7 @@ export default {
       if (pathname === '/api/version') {
         const page = await env.ASSETS?.fetch(new Request(new URL('/', request.url))).then((r) => r.text()).catch(() => '');
         const app = page?.match(/name="gn-version" content="([^"]+)"/)?.[1] || 'old';
-        return json({ worker: '1.3.0', index_html: app, ok: app === '1.3.0' });
+        return json({ worker: '1.4.0', index_html: app, ok: app === '1.4.0' });
       }
       await ensureSchema(env.DB);
       env = await kyEnv(env);
@@ -4512,7 +4653,7 @@ export default {
       if (parts[0] === 'flag') return await flagApi(env, user, request);
       if (parts[0] === 'ads') return await adsApi(env, user, request, parts.slice(1));
       if (parts[0] === 'admin' && parts[1] === 'control') return await control(env, user, request, parts.slice(2));
-      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.3.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
+      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.4.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
       if (parts[0] === 'explore' && request.method === 'GET') return json(await exploreData(env, new URL(request.url).searchParams.get('filter') || 'all'));
       if (parts[0] === 'search') { await rateLimit(env.DB, `s:${user.id}`, 60); return await searchApi(env, user, request, parts[1]); }
       if (parts[0] === 'events' && request.method === 'POST') return await track(env, user, request);

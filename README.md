@@ -1,4 +1,4 @@
-# GOLDENNOVA 1.3.0: yadda za a saita
+# GOLDENNOVA 1.4.0: yadda za a saita
 
 ## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
 ```
@@ -14,10 +14,10 @@ Akan GitHub: bude folder `public`, Add file > Upload files, sannan Commit. Cloud
 
 ## 2. Tabbatar sabon ya hau
 Bude a browser: https://goldennova.umarsaraki96.workers.dev/api/version
-Dole ya nuna "ok": true da 1.3.0 a duka biyun.
+Dole ya nuna "ok": true da 1.4.0 a duka biyun.
 - index_html = "old": index.html bai shiga public/ ba.
 - not_found ko auth_required: worker.js bai hau ba (duba Deployments a Cloudflare).
-Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v1.3.0.
+Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v1.4.0.
 
 ## 3. Saita (sau daya)
 1. Cloudflare > Variables and Secrets: SUPER_ADMIN_IDS, BOT_TOKEN.
@@ -29,6 +29,18 @@ Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga 
 7. Admin > Games & Rewards: kyaututtuka da tambayoyi.
 8. Admin > Ads: Create campaign > format popup > hoto > Save > bude shi > Publish now.
    Mutum yana ganin popup sau 3 a rana, da tazarar minti 30. Canza "min gap" idan kana gwaji.
+
+## Sabo a 1.4.0: balance, giveaway da discount
+
+Admin (Home > Admin) > "Balance, Gifts & Discount". Main Admin kadai.
+- Mutum daya: saka Telegram ID ko @username, zabi Stars ko Credits, saka adadi (alamar - tana ragewa) da dalili. Yana samun sanarwa.
+- Giveaway ga kowa ko Premium kadai.
+- Gift code: ka yi code, ka raba. User yana shigar da shi a shafin Star Balance.
+- Discount: kashi (%) da ranar karshe, a Marketplace, AI Credit packages da Build Studio. 0 = babu discount. Ba ya shafar kayan Telegram Premium, hosting na wata, ko farashin AI tools (wadannan ka canza su a AI Services).
+- Kowane canji yana zama sabon layi a tarihi, ba a goge na baya.
+
+Kula: Stars na kyauta ba su shiga bot dinka ba, don haka abin da aka saya da su kudinka ne. Ba a iya sayen Telegram Premium da su. Ba a iya mayar da deposit zuwa Telegram idan zai hada da Stars na kyauta.
+Bude /api/version: dole ya nuna 1.4.0. wrangler.toml bai canza ba.
 
 ## Sabo a 1.3.0: AI providers da yawa, Star balance a ko'ina
 
