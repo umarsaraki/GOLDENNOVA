@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="gn-version" content="1.3.0">
+<meta name="gn-version" content="1.4.0">
 <title>GOLDENNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -316,7 +316,7 @@ function renderHome() {
     <button class="plain" data-route="/profile" aria-label="Profile">${avatar(u)}</button></header>
     <div class="welcome"><h1>${greeting()}, <span>${esc(u.first_name)}!</span> 👋</h1><p>Discover, create, learn and grow with GOLDENNOVA.</p></div>
     <div class="so-links"><button class="pill" data-route="/studio">🏗 Build Studio</button><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games</button><button class="pill" data-route="/category/marketplace">🛍 Marketplace</button><button class="pill" data-route="/connections">🔗 Connections</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
-    <small class="so-ver">v1.3.0${data.version && data.version !== '1.3.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
+    <small class="so-ver">v1.4.0${data.version && data.version !== '1.4.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
     ${data.sections.map((k) => SECTIONS[k]?.(data) || '').join('')}`;
   hbHome();
   app.querySelectorAll('.avatar img').forEach((i) => (i.onerror = () => i.remove()));
@@ -1122,14 +1122,20 @@ const BS = {
   },
   async balance(body, id, live) {
     const d = await api('studio/balance'); if (!live()) return;
-    const names = { deposit: 'Added', spend: 'Spent', refund: 'Returned', withdraw_refund: 'Refunded to Telegram' };
+    const names = { gift: 'Gift', adjust: 'Correction', deposit: 'Added', spend: 'Spent', refund: 'Returned', withdraw_refund: 'Refunded to Telegram' };
     body.innerHTML = `<div class="card bs-bal"><span><small>Your balance</small><b>⭐ ${d.balance}</b></span></div>
+      <div class="card pf-form"><b>🎁 Gift code</b><label>Code<input id="gfc" maxlength="24" autocomplete="off"></label><p class="msg" id="gfm" role="status"></p><button type="button" class="pill wide" id="gfb">Redeem</button></div>
       <div class="card pf-form"><b>Add Stars</b><div class="bs-packs">${[100, 500, 1000, 2500, 5000].map((n) => `<button type="button" class="chip" data-n="${n}">⭐ ${n}</button>`).join('')}</div>
       <label>Other amount<input id="bsn" type="number" min="1" max="10000" inputmode="numeric" placeholder="1 - 10000"></label>
       <p class="msg" role="status"></p><button type="button" class="pill wide" id="bsadd">Pay with Telegram Stars</button>
       <small>Your balance is used inside GOLDENNOVA only. It cannot be transferred or withdrawn. Contact support about an unused deposit.</small></div>
       <h3 class="pf-h">History</h3>${d.moves.map((m) => `<div class="card bs-move"><span><b>${names[m.type] || esc(m.type)}</b><small>${esc(m.note || '')}<br>${dt(m.created_at)}</small></span><b class="${m.delta > 0 ? 'in' : 'out'}">${m.delta > 0 ? '+' : ''}${m.delta} ⭐</b></div>`).join('') || '<p class="empty">No history yet.</p>'}`;
-    const input = body.querySelector('#bsn'), msg = body.querySelector('.msg'), btn = body.querySelector('#bsadd');
+    const input = body.querySelector('#bsn'), btn = body.querySelector('#bsadd'), msg = btn.previousElementSibling;
+    body.querySelector('#gfb').onclick = async (e) => {
+      const out = body.querySelector('#gfm'); e.target.disabled = true; out.textContent = '';
+      try { const r = await api('stars/redeem', { method: 'POST', body: JSON.stringify({ code: body.querySelector('#gfc').value }) }); await pfAsk(`You received ${r.stars} ⭐`); renderRoute(); }
+      catch (err) { e.target.disabled = false; out.textContent = { invalid_code: 'This code is not valid or has finished.', code_already_used: 'You already used this code.', rate_limited: 'Too many tries. Wait a minute.' }[err.code] || 'Something went wrong.'; }
+    };
     body.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { input.value = b.dataset.n; }));
     btn.onclick = async () => {
       const stars = Number(input.value);
@@ -1248,12 +1254,12 @@ function bsProject(body, p, reload) {
     ${p.suspended ? '<p class="announce">Hosting is suspended. Add Stars to your balance.</p>' : ''}${p.refund_asked ? '<p class="announce">Your refund request is being reviewed.</p>' : ''}</div>`;
 
   if (p.price_stars && open) {
-    const box = axHtml(body, `<div class="card bs-quote"><small>Price</small><b>⭐ ${p.price_stars}</b>
+    const box = axHtml(body, `<div class="card bs-quote"><small>Price</small><b>⭐ ${p.status === 'quoted' ? p.pay_stars : p.price_stars}</b>${p.status === 'quoted' && p.pay_stars < p.price_stars ? `<small><s>⭐ ${p.price_stars}</s> Discount</small>` : ''}
       ${p.monthly_stars ? `<p>Then ⭐ ${p.monthly_stars} every month for hosting${p.next_due ? ` · next: ${dt(p.next_due)}` : ''}</p>` : ''}
       <p>About ${q.days} days · ${q.revisions} free revisions · ${q.support_days} days support</p>
-      ${p.status === 'quoted' ? `<small>Your balance: ⭐ ${p.balance}</small>${p.balance >= p.price_stars ? '<button class="pill wide" data-do="pay">Accept and pay</button>' : `<button class="pill wide" data-route="/studio/balance">Add ⭐ ${p.price_stars - p.balance} or more</button>`}` : `<small>Paid: ⭐ ${p.paid_stars}${p.refunded_stars ? ` · Returned: ⭐ ${p.refunded_stars}` : ''}</small>`}<p class="msg" role="alert"></p></div>`);
+      ${p.status === 'quoted' ? `<small>Your balance: ⭐ ${p.balance}</small>${p.balance >= p.pay_stars ? '<button class="pill wide" data-do="pay">Accept and pay</button>' : `<button class="pill wide" data-route="/studio/balance">Add ⭐ ${p.pay_stars - p.balance} or more</button>`}` : `<small>Paid: ⭐ ${p.paid_stars}${p.refunded_stars ? ` · Returned: ⭐ ${p.refunded_stars}` : ''}</small>`}<p class="msg" role="alert"></p></div>`);
     const pay = box.querySelector('[data-do="pay"]');
-    if (pay) pay.onclick = async () => { if (await pfAsk(`Pay ${p.price_stars} Stars from your balance?`)) { pay.disabled = true; await act('pay', { stars: p.price_stars }, box); pay.disabled = false; } };
+    if (pay) pay.onclick = async () => { if (await pfAsk(`Pay ${p.pay_stars} Stars from your balance?`)) { pay.disabled = true; await act('pay', { stars: p.pay_stars }, box); pay.disabled = false; } };
     if (p.delivery === 'managed' && p.monthly_stars && !['quoted', 'submitted'].includes(p.status)) axBtn(box, 'Stop monthly hosting', () => act('stop', {}, box), 'Stop monthly hosting? The service will not be renewed.');
   } else if (!open && p.refunded_stars) axHtml(body, `<p class="announce">⭐ ${p.refunded_stars} returned to your balance.</p>`);
 
@@ -1756,7 +1762,7 @@ async function starsShop(el, only) {
   const list = d.packages.filter((p) => !only || p.kind === only);
   const what = (p) => (p.kind === 'membership' ? `${p.days} days` : `${p.credits} ${p.kind === 'premium' ? '👑 Premium' : 'Standard'} credits`);
   el.innerHTML = (only ? '' : `<p class="announce">Standard: <b>${d.standard}</b> · Premium: <b>${d.premium}</b> credits. Payment is by Telegram Stars ⭐. Credits cannot be withdrawn as cash.</p>`)
-    + (list.map((p) => `<div class="card star-p"><span><b>${esc(p.title)}</b><small>${what(p)}</small></span><button type="button" class="pill" data-pack="${p.id}">${p.stars} ⭐</button></div>`).join('') || '<p class="empty">Nothing is on sale yet. You will not be charged.</p>')
+    + (list.map((p) => `<div class="card star-p"><span><b>${esc(p.title)}</b><small>${what(p)}</small></span><button type="button" class="pill" data-pack="${p.id}">${p.was > p.stars ? `<s>${p.was}</s> ` : ''}${p.stars} ⭐</button></div>`).join('') || '<p class="empty">Nothing is on sale yet. You will not be charged.</p>')
     + '<p class="msg" role="status"></p>';
   const msg = el.querySelector('.msg');
   el.querySelectorAll('[data-pack]').forEach((btn) => (btn.onclick = async () => {
@@ -2216,7 +2222,7 @@ addEventListener('hashchange', () => { delete app.dataset.ads; });
 
 // ---- Admin Control Center ----
 const axGet = (p) => api('admin/' + p), axPost = (p, b = {}, method = 'POST') => api('admin/' + p, { method, body: JSON.stringify(b), timeout: 30000 });
-const axErr = (e) => ({ forbidden: 'You do not have permission for this.', main_admin_only: 'Only the Main Admin can do this.', protected_account: 'Only the Main Admin can change another administrator.', own_account: 'You cannot change your own account.', invalid_destination: 'The destination does not match the destination type.', invalid_status_change: 'That status change is not allowed.', daily_broadcast_limit: 'Daily limit of 10 announcements reached.', original_is_protected: 'The original theme is protected. Save under another name.', rejected_by_database: 'The database rejected those values.' }[e.code] || (e.code ? e.code.replace(/_/g, ' ') : 'Something went wrong.'));
+const axErr = (e) => ({ cancelled: 'Cancelled.', user_not_found: 'No user with that ID or username.', balance_too_low: 'The balance is lower than that.', reason_required: 'Write a short reason.', already_done: 'This was already done.', invalid_number: 'Check the number.', already_exists: 'That code already exists.', invalid_date: 'Use a date like 2027-01-31.', forbidden: 'You do not have permission for this.', main_admin_only: 'Only the Main Admin can do this.', protected_account: 'Only the Main Admin can change another administrator.', own_account: 'You cannot change your own account.', invalid_destination: 'The destination does not match the destination type.', invalid_status_change: 'That status change is not allowed.', daily_broadcast_limit: 'Daily limit of 10 announcements reached.', original_is_protected: 'The original theme is protected. Save under another name.', rejected_by_database: 'The database rejected those values.' }[e.code] || (e.code ? e.code.replace(/_/g, ' ') : 'Something went wrong.'));
 const axMoney = (n, c = '') => `${c} ${fmt(n || 0, 2)}`;
 const axOn = (v) => !!Number(v) || v === true;
 const axField = ([name, label, type = 'text', opts], v) => {
@@ -2261,7 +2267,7 @@ const axBtn = (el, text, fn, ask) => { const b = document.createElement('button'
 const axList = (el, items, label, route) => axHtml(el, `<div>${items.map((x) => `<button class="card pf-ticket" data-route="${route(x)}">${label(x)}</button>`).join('') || '<p class="empty">Nothing here yet.</p>'}</div>`);
 
 const AX_QUICK = [['overview', 'Dashboard Overview'], ['users', 'Users & Permissions'], ['theme', 'Themes & Branding'], ['ads', 'Ads Manager'], ['modules', 'Modules & Content'], ['finance', 'Wallet & Finance'], ['ai', 'AI Management'], ['support', 'Support & Issues'], ['system', 'Cloudflare & Backup'], ['security', 'Security & Audit Logs']];
-const AX_MORE = [['providers', '🔀 AI Providers'], ['studio', '🏗 Build Studio'], ['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Marketplace & Modules'], ['games', 'Games & Competitions'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
+const AX_MORE = [['gifts', '🎁 Balance, Gifts & Discount'], ['providers', '🔀 AI Providers'], ['studio', '🏗 Build Studio'], ['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Marketplace & Modules'], ['games', 'Games & Competitions'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
 const axTitle = (k) => [...AX_QUICK, ...AX_MORE].find((x) => x[0] === k)?.[1] || { user: 'User', ticket: 'Support Ticket', ad: 'Campaign', advertisers: 'Advertisers', search: 'Search', all: 'All Sections' }[k] || 'Admin';
 
 async function adminCenter(route, [page, id]) {
@@ -2735,6 +2741,42 @@ async function rtAdminPage(body, id, me, reload) {
   axBtn(tools, r.enabled ? 'Turn OFF' : 'Turn ON', async () => { await axPost(`control/providers/${r.id}/toggle`, { enabled: !r.enabled }); reload(); });
   axBtn(tools, 'Delete', async () => { await axPost(`control/providers/${r.id}/delete`, {}); go('/admin/providers'); }, 'Delete this provider?');
 }
+
+AX.gifts = async (body, id, me, reload) => {
+  const d = await axGet('control/gifts');
+  const key = () => crypto.randomUUID(), yesno = [['1', 'Yes'], ['0', 'No']];
+  const post = (path, v) => axPost('control/gifts/' + path, v);
+  axCard(body, 'Totals', [['Stars given free', d.totals.gifted], ['Stars removed', -d.totals.adjusted]]);
+  axHtml(body, '<p class="announce">Free Stars did not come to your bot, so anything paid with them costs you. Give only what you can afford.</p>');
+
+  axHtml(body, '<h3 class="pf-h">One person: add or remove balance</h3>');
+  const who = axHtml(body, '<div></div>');
+  let k1 = key();
+  axForm(body, [['who', 'Telegram ID or @username'], ['kind', 'Balance', 'select', [['stars', 'Stars'], ['standard', 'Standard credits'], ['premium', 'Premium credits']]], ['amount', 'Amount (use - to remove)', 'num'], ['note', 'Reason (the user sees it)']], { kind: 'stars' }, 'Update balance', async (v) => {
+    if (!(await pfAsk(`${v.amount} ${v.kind} for ${v.who}?`))) throw { code: 'cancelled' };
+    const u = await post('adjust', { ...v, amount: Number(v.amount), key: k1 }); k1 = key();
+    who.innerHTML = ''; axCard(who, esc(`${u.first_name || ''} (${u.telegram_id}) updated`), [['Stars', u.stars], ['Standard credits', u.standard], ['Premium credits', u.premium]]);
+  });
+
+  axHtml(body, '<h3 class="pf-h">Giveaway to everyone</h3>');
+  let k2 = key();
+  axForm(body, [['stars', 'Stars for each person', 'num'], ['premium', 'Premium members only', 'select', [['0', 'No, everyone'], ['1', 'Premium only']]], ['note', 'Message']], {}, 'Send giveaway', async (v) => {
+    if (!(await pfAsk(`Give ${v.stars} Stars to ${v.premium === '1' ? 'every Premium member' : 'EVERY user'}? This cannot be undone at once.`))) throw { code: 'cancelled' };
+    const r = await post('all', { ...v, stars: Number(v.stars), premium: Number(v.premium), key: k2 }); k2 = key();
+    await pfAsk(`Sent to ${r.people} people.`); reload();
+  });
+
+  axHtml(body, '<h3 class="pf-h">Gift codes</h3>');
+  axForm(body, [['code', 'Code (empty = automatic)'], ['stars', 'Stars per person', 'num'], ['max_uses', 'How many people', 'num'], ['expires_at', 'Last day (YYYY-MM-DD, optional)']], {}, 'Create code', async (v) => { const r = await post('code', { ...v, stars: Number(v.stars), max_uses: Number(v.max_uses) }); await pfAsk('Code: ' + r.code); reload(); });
+  for (const c of d.codes) {
+    const box = axCard(body, esc(c.code), [['Stars', c.stars], ['Used', `${c.used} of ${c.max_uses}`], ['Last day', c.expires_at || 'No limit'], ['Status', c.active ? 'ON' : 'OFF']]);
+    if (c.active) axBtn(box, 'Stop this code', async () => { await post('code/off', { code: c.code }); reload(); }, 'Stop ' + c.code + '?');
+  }
+
+  axHtml(body, '<h3 class="pf-h">Discount</h3>');
+  axForm(body, [['pct', 'Percent off (0 = no discount)', 'num'], ['until', 'Last day (YYYY-MM-DD, optional)'], ['market', 'Marketplace', 'select', yesno], ['packs', 'AI Credit packages', 'select', yesno], ['studio', 'Build Studio projects', 'select', yesno]],
+    { pct: d.discount.pct || 0, until: d.discount.until || '', market: String(d.discount.market ?? 1), packs: String(d.discount.packs ?? 1), studio: String(d.discount.studio ?? 1) }, 'Save discount', async (v) => { await post('discount', { ...v, pct: Number(v.pct), market: Number(v.market), packs: Number(v.packs), studio: Number(v.studio) }); reload(); });
+};
 
 tg?.ready(); tg?.expand();
 try { tg?.setHeaderColor('#eef0ff'); tg?.setBackgroundColor('#eef0ff'); } catch {}
