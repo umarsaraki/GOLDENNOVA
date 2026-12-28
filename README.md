@@ -1,4 +1,4 @@
-# GOLDENNOVA 1.2.0: yadda za a saita
+# GOLDENNOVA 1.3.0: yadda za a saita
 
 ## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
 ```
@@ -14,10 +14,10 @@ Akan GitHub: bude folder `public`, Add file > Upload files, sannan Commit. Cloud
 
 ## 2. Tabbatar sabon ya hau
 Bude a browser: https://goldennova.umarsaraki96.workers.dev/api/version
-Dole ya nuna "ok": true da 0.9.0 a duka biyun.
+Dole ya nuna "ok": true da 1.3.0 a duka biyun.
 - index_html = "old": index.html bai shiga public/ ba.
 - not_found ko auth_required: worker.js bai hau ba (duba Deployments a Cloudflare).
-Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v0.9.0.
+Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v1.3.0.
 
 ## 3. Saita (sau daya)
 1. Cloudflare > Variables and Secrets: SUPER_ADMIN_IDS, BOT_TOKEN.
@@ -29,6 +29,49 @@ Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga 
 7. Admin > Games & Rewards: kyaututtuka da tambayoyi.
 8. Admin > Ads: Create campaign > format popup > hoto > Save > bude shi > Publish now.
    Mutum yana ganin popup sau 3 a rana, da tazarar minti 30. Canza "min gap" idan kana gwaji.
+
+## Sabo a 1.3.0: AI providers da yawa, Star balance a ko'ina
+
+### Me za ka yi
+1. Saka `public/index.html`, `worker.js`, `package.json`, `README.md`. `wrangler.toml` bai canza ba.
+2. Bude `/api/version`: dole ya nuna "ok": true da 1.3.0.
+3. Admin > API Keys: saka keys din da kake da su (ko daya ma ya isa farawa).
+4. Admin > AI Providers: ka ga jerin, ka kunna ko kashe, ka danna Test.
+
+### Inda ake samo keys
+| Provider | Shafi | Kudi |
+|---|---|---|
+| Workers AI | ba a bukatar key | free kadan kowace rana |
+| Groq | console.groq.com | free mai iyaka |
+| OpenRouter | openrouter.ai | free models masu iyaka |
+| Mistral | console.mistral.ai | free mai iyaka (zai iya horo da bayanai) |
+| Gemini | aistudio.google.com | free mai iyaka ko biya |
+| DeepSeek | platform.deepseek.com | biya, mai sauki |
+| Together | api.together.ai | biya (hotuna) |
+| fal.ai | fal.ai | biya (hoto, bidiyo, waka) |
+| Replicate | replicate.com | biya |
+
+### Yadda yake aiki
+- Idan provider daya ya gaza ko ya kai iyaka, na gaba yake karba (har guda uku). Wanda ya gaza yana hutawa na dan lokaci.
+- Free chat yana amfani da hanyoyin free kadai.
+- Hanyoyin biya na hoto, bidiyo da waka suna KASHE har sai ka kunna su. Kudin da aka rubuta KIYASI ne: ka duba shafin provider ka gyara kafin ka kunna.
+- Iyakar kudin AI na rana tana nan: idan ta kare ko 0 ce, ba a kiran hanyar biya.
+- Free tier yana da iyaka. Idan users sun yi yawa, sai ka kunna akalla hanyar biya daya.
+
+### Star balance
+- Marketplace da AI Credits: idan balance ya isa, ana biya daga balance. Idan bai isa ba, ana biya kai tsaye da Telegram Stars.
+- Refund na abin da aka biya daga balance yana komawa balance.
+- Wallet na Naira (Flutterwave) an boye shi. Don dawo da shi: Admin > General Settings > Money wallet. Wanda yake da kudi a ciki har yanzu yana gani.
+
+### Sauran
+- Sanarwa tana zuwa ga customer ta sakon bot (sai ya taba danna /start). Kashewa: General Settings.
+- Backup na database: Admin > Cloudflare & Backup (yana bukatar backup channel). Ba ya dauke da keys, PIN ko chats. Babu maballin restore a app: mayarwa ana yin ta da hannu, ko da D1 Time Travel (kwana 7 a free).
+- Terms da Privacy suna da rubutun farko: ka karanta su ka gyara a General Settings.
+- An rage nauyin app da rubutun database.
+
+### Abin da BA a gwada da gaske ba
+AI providers, bidiyo da waka na fal, biyan Star, sakon bot da backup an gwada su ne da kwaikwayo kadai. Ka gwada kowanne da kanka kafin ka bude wa jama'a.
+Har yanzu babu: Hausa a cikin app, da AI mai gina project da kansa a Build Studio.
 
 ## Sabo a 1.2.0: Build Studio da Star balance
 

@@ -205,6 +205,16 @@ const SCHEMA = [
  "CREATE INDEX IF NOT EXISTS bs_notes_project ON bs_notes(project_id,id)",
  "CREATE TABLE IF NOT EXISTS bs_extras(id INTEGER PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, cents INTEGER NOT NULL, stars INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending')",
  "INSERT OR IGNORE INTO app_settings(key,value) VALUES('bs_star_micro','13000'),('bs_margin','50'),('bs_risk','10'),('bs_deploy_cents','500'),('bs_full_cents','1500'),('bs_host_cents','500'),('bs_care_cents','0'),('bs_revisions','2'),('bs_support_days','14'),('bs_open','on')",
+ "CREATE TABLE IF NOT EXISTS ai_routes(id INTEGER PRIMARY KEY, service TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 10, enabled INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL, model TEXT NOT NULL, cost_micro INTEGER NOT NULL DEFAULT 0, usd_in INTEGER NOT NULL DEFAULT 0, usd_out INTEGER NOT NULL DEFAULT 0, extra TEXT NOT NULL DEFAULT '{}', UNIQUE(service,provider,model))",
+ "CREATE TABLE IF NOT EXISTS ai_health(route TEXT PRIMARY KEY, down_until INTEGER NOT NULL DEFAULT 0, last_error TEXT)",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model) VALUES('text-content-ai',10,1,'groq','openai/gpt-oss-120b'),('text-content-ai',20,1,'openrouter','openrouter/free'),('text-content-ai',20,1,'mistral','mistral-small-latest'),('text-content-ai',30,1,'workers','@cf/openai/gpt-oss-20b')",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model) VALUES('chat:free',10,1,'groq','openai/gpt-oss-20b'),('chat:free',20,1,'openrouter','openrouter/free'),('chat:free',20,1,'mistral','mistral-small-latest'),('chat:standard',10,1,'groq','openai/gpt-oss-120b'),('chat:standard',20,1,'openrouter','openrouter/free')",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro,usd_in,usd_out) VALUES('text-content-ai',40,0,'deepseek','deepseek-v4-flash',1500,300000,1200000),('chat:standard',30,0,'deepseek','deepseek-v4-flash',0,300000,1200000),('chat:premium',10,1,'gemini','gemini-3.1-flash-lite',0,250000,1500000),('chat:premium',20,0,'deepseek','deepseek-v4-flash',0,300000,1200000)",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro) VALUES('ai-image-creator',10,0,'together','black-forest-labs/FLUX.1-schnell',3000),('ai-image-creator',20,0,'fal','fal-ai/flux/schnell',4000),('logo-creator',10,0,'fal','fal-ai/recraft/v3/text-to-image',40000),('photo-editor',10,0,'fal','fal-ai/flux-kontext/dev',30000),('flyer-designer',10,0,'fal','fal-ai/ideogram/v3',60000)",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro) VALUES('ai-video-creator',10,0,'fal','alibaba/wan-3.0/text-to-video',250000),('motion-poster',10,0,'fal','alibaba/wan-3.0/image-to-video',250000),('ai-music-maker',10,0,'fal','fal-ai/lyria3',80000),('ai-music-maker',20,0,'fal','fal-ai/ace-step/prompt-to-audio',10000)",
+ "ALTER TABLE notifications ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0",
+ "UPDATE notifications SET pushed=1",
+ "CREATE INDEX IF NOT EXISTS notifications_push ON notifications(id) WHERE pushed=0",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;"
 ];
@@ -215,13 +225,13 @@ function ensureSchema(db) {
   if (ready.has(db)) return ready.get(db);
   const run = (async () => {
     const get = (key) => db.prepare('SELECT value FROM app_settings WHERE key=?').bind(key).first().catch(() => null);
-    if ((await get('schema_version'))?.value === '18') return;
-    const at = Number((await get('schema_step_18'))?.value || 0);
+    if ((await get('schema_version'))?.value === '19') return;
+    const at = Number((await get('schema_step_19'))?.value || 0);
     const part = SCHEMA.slice(at, at + STEP).map((s) => db.prepare(s));
     const next = at + STEP;
     part.push(next < SCHEMA.length
-      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_18',?)").bind(String(next))
-      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','18')"));
+      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_19',?)").bind(String(next))
+      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','19')"));
     const upgrade = () => Promise.all(["ALTER TABLE credit_accounts ADD COLUMN premium INTEGER NOT NULL DEFAULT 0 CHECK(premium>=0)", "ALTER TABLE credit_ledger ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'"].map((s) => db.prepare(s).run().catch(() => {})));
     if (at === 0) await upgrade(); // tsohon database
     await db.batch(part);
@@ -286,21 +296,39 @@ async function authenticate(request, env) {
   await checkDevice(env, user, deviceId);
   // Session: an gane shi da lokacin initData + na'ura; bayan Log Out ba ya sake aiki
   const device = await sha(deviceId || ''), label = deviceLabel(request.headers.get('user-agent') || '');
-  const s = await one(env.DB, `INSERT INTO user_sessions(user_id,auth_date,device_hash,label) VALUES(?,?,?,?)
-    ON CONFLICT(user_id,auth_date,device_hash) DO UPDATE SET hits=hits+1,last_seen=CURRENT_TIMESTAMP RETURNING id,hits,revoked_at`, user.id, tg.auth_date, device, label);
+  // Ajiye rubutun D1: ana rubutawa ne kawai idan session sabo ne, ko bayanan Telegram sun canza, ko minti 5 sun wuce
+  const find = () => one(env.DB, `SELECT s.id,s.revoked_at,s.last_seen<datetime('now','-5 minutes') stale,p.user_id has,p.first_name,p.last_name,p.username,p.photo_url
+    FROM user_sessions s LEFT JOIN user_profiles p ON p.user_id=s.user_id WHERE s.user_id=? AND s.auth_date=? AND s.device_hash=?`, user.id, tg.auth_date, device);
+  let s = await find(), fresh = false;
+  if (!s) {
+    await run(env.DB, 'INSERT OR IGNORE INTO user_sessions(user_id,auth_date,device_hash,label) VALUES(?,?,?,?)', user.id, tg.auth_date, device, label);
+    s = await find(); fresh = true;
+  }
   if (s.revoked_at) throw new HttpError(401, 'logged_out');
-  if (s.hits === 1) {
+  if (fresh) {
     await run(env.DB, 'INSERT INTO user_devices(user_id,device_hash,label) VALUES(?,?,?) ON CONFLICT(user_id,device_hash) DO UPDATE SET last_active=CURRENT_TIMESTAMP', user.id, device, label);
     // Referral: sabon account ne kawai, bayan an tabbatar da na'ura
     const code = /^ref_(GN[0-9A-F]{8})$/.exec(tg.start_param)?.[1];
     if (code) await run(env.DB, `INSERT OR IGNORE INTO user_referrals(referred_id,referrer_id) SELECT ?1,c.user_id FROM referral_codes c, users u WHERE c.code=?2 AND u.id=?1 AND c.user_id<>?1 AND u.created_at>datetime('now','-10 minutes')`, user.id, code);
   }
   const photo = /^https:\/\//.test(tg.photo_url || '') ? tg.photo_url : null;
-  await run(env.DB, `INSERT INTO user_profiles(user_id,first_name,last_name,username,photo_url) VALUES(?,?,?,?,?)
-    ON CONFLICT(user_id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,username=excluded.username,photo_url=excluded.photo_url,updated_at=CURRENT_TIMESTAMP`,
-    user.id, tg.first_name || 'Friend', tg.last_name ?? null, tg.username ?? null, photo);
-  await run(env.DB, 'UPDATE users SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?', user.id);
-  return { ...user, device, session: s.id, profile: { first_name: tg.first_name || 'Friend', username: tg.username ?? null, photo_url: photo } };
+  const now = [tg.first_name || 'Friend', tg.last_name ?? null, tg.username ?? null, photo];
+  if (!s.has || [s.first_name, s.last_name, s.username, s.photo_url].some((v, i) => v !== now[i])) await run(env.DB, `INSERT INTO user_profiles(user_id,first_name,last_name,username,photo_url) VALUES(?,?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,username=excluded.username,photo_url=excluded.photo_url,updated_at=CURRENT_TIMESTAMP`, user.id, ...now);
+  if (fresh || s.stale) {
+    if (!fresh) await run(env.DB, 'UPDATE user_sessions SET hits=hits+1,last_seen=CURRENT_TIMESTAMP WHERE id=?', s.id);
+    await run(env.DB, 'UPDATE users SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?', user.id);
+  }
+  return { ...user, device, session: s.id, profile: { first_name: now[0], username: now[2], photo_url: photo } };
+}
+
+// Iyakar gaba daya (IP da user): a memory na Worker, ba ta rubutu a D1. Abubuwan kudi da AI suna amfani da rateLimit na D1
+const rlMEM = new Map();
+function rateLight(key, max) {
+  const w = Math.floor(Date.now() / 60000), r = rlMEM.get(key);
+  if (r?.w === w) { if (++r.n > max) throw new HttpError(429, 'rate_limited'); return; }
+  if (rlMEM.size > 5000) rlMEM.clear();
+  rlMEM.set(key, { w, n: 1 });
 }
 
 async function rateLimit(db, key, max) {
@@ -527,6 +555,63 @@ async function mediaResponse(env, m, extra) {
   return new Response(r.body, { headers });
 }
 
+// ===== outbox =====
+
+const obSend = async (env, method, body) => {
+  const r = await (env.FETCH || fetch)(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`,
+    body instanceof FormData ? { method: 'POST', body } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!d.ok) throw new Error(d.description || 'telegram_error');
+  return d.result;
+};
+
+/** Sanarwar app ana tura ta kuma ta bot. Ana fara yi mata alama don kada a tura sau biyu. */
+async function pushNotices(env) {
+  if (!env.BOT_TOKEN || (await setting(env.DB, 'bot_messages')) === 'off') return 0;
+  const rows = await all(env.DB, 'UPDATE notifications SET pushed=1 WHERE id IN (SELECT id FROM notifications WHERE pushed=0 ORDER BY id LIMIT 5) RETURNING user_id,title,body');
+  let sent = 0;
+  for (const n of rows) {
+    const u = await one(env.DB, "SELECT telegram_id FROM users WHERE id=? AND status='active'", n.user_id);
+    // wanda bai taba danna /start ba, Telegram zai ki: ba matsala, sanarwar tana cikin app
+    if (u) await obSend(env, 'sendMessage', { chat_id: u.telegram_id, text: `${n.title}\n\n${n.body || ''}`.slice(0, 4000) }).then(() => sent++, (e) => console.error(e));
+  }
+  return sent;
+}
+
+// ---- Backup na bayanan kudi da ayyuka zuwa channel. BA a saka keys, PIN, session ko sakonnin chat ----
+const obTABLES = {
+  users: 'id,telegram_id,status,created_at', user_profiles: 'user_id,first_name,last_name,username', app_settings: '*',
+  star_wallet: '*', star_moves: '*', star_orders: '*', credit_accounts: '*', credit_ledger: '*', memberships: '*',
+  wallet_accounts: '*', wallet_ledger: '*', wallet_transactions: '*', wallet_withdrawals: 'tx_id,payout_ref,reason',
+  bs_types: '*', bs_forms: '*', bs_projects: '*', bs_extras: '*', listings: '*', listing_packages: '*', shop_orders: '*',
+  ai_services: '*', ai_tiers: '*', ai_routes: '*',
+};
+
+async function dbBackup(env, steps = 3, force = false) {
+  const chat = await setting(env.DB, 'backup_chat_id');
+  if ((await setting(env.DB, 'backup_enabled')) !== 'on' || !chat) return { off: true };
+  const names = Object.keys(obTABLES), today = new Date().toISOString().slice(0, 10);
+  let s = JSON.parse((await setting(env.DB, 'db_backup')) || '{}');
+  if (!s.day || s.day !== today && s.i >= names.length || force && s.i >= names.length) s = { day: today, i: 0, after: 0, files: 0, done: s.done };
+  const save = () => run(env.DB, "INSERT OR REPLACE INTO app_settings(key,value) VALUES('db_backup',?)", JSON.stringify(s));
+  for (let n = 0; n < steps && s.i < names.length; n++) {
+    const table = names[s.i];
+    const rows = await all(env.DB, `SELECT rowid AS _rid,${obTABLES[table]} FROM ${table} WHERE rowid>?${table === 'app_settings' ? " AND key NOT IN('db_backup','tick')" : ''} ORDER BY rowid LIMIT 500`, s.after);
+    if (rows.length) {
+      const f = new FormData();
+      f.set('chat_id', chat);
+      f.set('disable_content_type_detection', 'true');
+      f.set('document', new Blob([JSON.stringify({ table, day: s.day, rows })], { type: 'application/json' }), `gn-db-${s.day}-${table}-${s.after}.json`);
+      await obSend(env, 'sendDocument', f); // idan ya kasa, matsayin ba ya canzawa: za a sake gwadawa
+      s.files++;
+    }
+    if (rows.length < 500) { s.i++; s.after = 0; } else s.after = rows.at(-1)._rid;
+    if (s.i >= names.length) s.done = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    await save();
+  }
+  return { table: Math.min(s.i, names.length), total: names.length, files: s.files, done: s.done || null };
+}
+
 // ===== wallet =====
 
 const wNewId = (p) => `${p}-${crypto.randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
@@ -630,7 +715,9 @@ const flw = async (env, path, init = {}) => {
 };
 const depositProvider = async (env, currency) => flwReady(env) && !!(await one(env.DB, "SELECT 1 x FROM payment_providers WHERE id='flutterwave' AND is_active=1 AND instr(','||currencies||',', ','||?||',')>0", currency));
 
+const moneyOn = async (db) => (await one(db, "SELECT value FROM app_settings WHERE key='money_wallet'"))?.value === 'on';
 async function depositQuote(env, user, amountText) {
+  if (!(await moneyOn(env.DB))) throw new HttpError(409, 'deposits_unavailable');
   const { c } = await wContext(env, user);
   if (!c.deposits_on || !c.min_deposit || !c.max_deposit || !(await depositProvider(env, c.currency))) throw new HttpError(409, 'deposits_unavailable');
   const amount = toMinor(amountText, c.decimals);
@@ -751,6 +838,7 @@ async function findRecipient(env, user, username, currency) {
   return rows[0];
 }
 async function transfer(env, user, body) {
+  if (!(await moneyOn(env.DB))) throw new HttpError(409, 'transfers_unavailable');
   const same = await wRepeat(env, user.id, body.key);
   if (same) return same;
   const { c } = await wContext(env, user);
@@ -814,7 +902,8 @@ async function overview(env, user, isFinance) {
   const countries = await all(env.DB, 'SELECT code,name,currency,symbol FROM wallet_countries WHERE is_enabled=1 ORDER BY name');
   const c = me.country && (await wCountry(env.DB, me.country));
   const cr = await one(env.DB, 'SELECT balance,premium FROM credit_accounts WHERE user_id=?', user.id);
-  const base = { countries, country: c?.code ?? null, pin_set: !!me.pin_hash, admin: isFinance, credits: { standard: cr?.balance ?? 0, premium: cr?.premium ?? 0 } };
+  const base = { countries, country: c?.code ?? null, pin_set: !!me.pin_hash, admin: isFinance, stars: (await one(env.DB, 'SELECT balance FROM star_wallet WHERE user_id=?', user.id))?.balance || 0,
+    money: (await moneyOn(env.DB)) || !!(await one(env.DB, 'SELECT 1 x FROM wallet_accounts WHERE user_id=? AND balance>0', user.id)), credits: { standard: cr?.balance ?? 0, premium: cr?.premium ?? 0 } };
   if (!c) return base;
   const cur = await wDecimals(env.DB);
   return { ...base, currency: c.currency, symbol: c.symbol, decimals: c.decimals, balance: await wBalance(env.DB, user.id, c.currency),
@@ -1362,7 +1451,7 @@ async function profileAdmin(env, user, request, parts) {
 // ===== keys =====
 
 // ---- API keys daga Admin panel: ana boye su (AES-GCM) a D1, ba a taba mayar da su ga frontend ----
-const kyNAMES = { GEMINI_API_KEY: 'Google Gemini (Text & Content AI)', REPLICATE_API_TOKEN: 'Replicate (Video, Music, Flyer, Logo, Photo, Motion Poster)', FLW_SECRET_KEY: 'Flutterwave secret key (optional)', FLW_SECRET_HASH: 'Flutterwave webhook hash (optional)', GROQ_API_KEY: 'Groq (AI Chat, optional)', GITHUB_TOKEN: 'GitHub token, read only (Admin AI)', CLOUDFLARE_API_TOKEN: 'Cloudflare API token, analytics read only (Admin AI)', GOOGLE_CLIENT_ID: 'Google OAuth Client ID (Drive, Gmail, Calendar)', GOOGLE_CLIENT_SECRET: 'Google OAuth Client secret', NOTION_CLIENT_ID: 'Notion OAuth Client ID', NOTION_CLIENT_SECRET: 'Notion OAuth Client secret', DROPBOX_CLIENT_ID: 'Dropbox App key', DROPBOX_CLIENT_SECRET: 'Dropbox App secret', SLACK_CLIENT_ID: 'Slack Client ID (Admin only)', SLACK_CLIENT_SECRET: 'Slack Client secret (Admin only)' };
+const kyNAMES = { GEMINI_API_KEY: 'Google Gemini (Text & Content AI)', REPLICATE_API_TOKEN: 'Replicate (Video, Music, Flyer, Logo, Photo, Motion Poster)', FLW_SECRET_KEY: 'Flutterwave secret key (optional)', FLW_SECRET_HASH: 'Flutterwave webhook hash (optional)', GROQ_API_KEY: 'Groq (free tier: chat and text) console.groq.com', OPENROUTER_API_KEY: 'OpenRouter (free models) openrouter.ai', MISTRAL_API_KEY: 'Mistral (free tier) console.mistral.ai', DEEPSEEK_API_KEY: 'DeepSeek (paid, cheap) platform.deepseek.com', TOGETHER_API_KEY: 'Together (paid images) api.together.ai', FAL_KEY: 'fal.ai (paid images, video, music) fal.ai', OPENAI_API_KEY: 'OpenAI (paid, optional)', GITHUB_TOKEN: 'GitHub token, read only (Admin AI)', CLOUDFLARE_API_TOKEN: 'Cloudflare API token, analytics read only (Admin AI)', GOOGLE_CLIENT_ID: 'Google OAuth Client ID (Drive, Gmail, Calendar)', GOOGLE_CLIENT_SECRET: 'Google OAuth Client secret', NOTION_CLIENT_ID: 'Notion OAuth Client ID', NOTION_CLIENT_SECRET: 'Notion OAuth Client secret', DROPBOX_CLIENT_ID: 'Dropbox App key', DROPBOX_CLIENT_SECRET: 'Dropbox App secret', SLACK_CLIENT_ID: 'Slack Client ID (Admin only)', SLACK_CLIENT_SECRET: 'Slack Client secret (Admin only)' };
 const kyCrypt = async (env, usage) => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('goldennova-api-keys:' + env.BOT_TOKEN)), 'AES-GCM', false, [usage]);
 const kyB64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
 const kyBytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -1395,6 +1484,175 @@ async function kyAdmin(env, body, method, name) {
   return { ok: true };
 }
 
+// ===== router =====
+
+// ---- Smart AI router: provider da yawa ga kowane aiki, idan daya ya gaza na gaba ya karba ----
+const rtKEY = { workers: 'AI', gemini: 'GEMINI_API_KEY', groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', mistral: 'MISTRAL_API_KEY', deepseek: 'DEEPSEEK_API_KEY', together: 'TOGETHER_API_KEY', openai: 'OPENAI_API_KEY', replicate: 'REPLICATE_API_TOKEN', fal: 'FAL_KEY' };
+const rtCHAT = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', mistral: 'https://api.mistral.ai/v1', deepseek: 'https://api.deepseek.com', together: 'https://api.together.xyz/v1', openai: 'https://api.openai.com/v1' };
+const rtTEXT = ['workers', 'gemini', ...Object.keys(rtCHAT)];
+const rtCAN = (service) => (service.startsWith('chat:') || service === 'text-content-ai' ? rtTEXT : service === 'ai-image-creator' ? ['together', 'fal'] : ['replicate', 'fal']);
+const rtPAID = ['deepseek', 'together', 'openai', 'replicate', 'fal'];
+const rtHttp = (env) => env.FETCH || fetch;
+const rtName = (r) => `${r.provider}:${r.model}`.slice(0, 120);
+const rtFail = (status) => new Error(status === 429 ? 'provider_busy' : status === 402 ? 'provider_no_funds' : 'provider_error_' + status);
+
+async function rtText(env, route, messages, maxOut, extra = {}) {
+  const signal = AbortSignal.timeout(25000), http = rtHttp(env);
+  let text, usage = {};
+  if (route.provider === 'workers') {
+    const r = await env.AI.run(route.model, { messages, max_tokens: maxOut });
+    text = r?.choices?.[0]?.message?.content ?? r?.response ?? r?.output_text ?? r?.output?.filter((o) => o.type === 'message').flatMap((o) => o.content || []).map((c) => c.text || '').join('');
+    usage = { in: r?.usage?.prompt_tokens ?? r?.usage?.input_tokens, out: r?.usage?.completion_tokens ?? r?.usage?.output_tokens };
+  } else if (route.provider === 'gemini') {
+    const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: messages[0].content }] }, contents: messages.slice(1).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), generationConfig: { maxOutputTokens: maxOut, ...extra } }) });
+    if (!r.ok) throw rtFail(r.status);
+    const d = await r.json(), u = d.usageMetadata || {};
+    text = d.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || '').join('');
+    usage = { in: u.promptTokenCount, out: u.candidatesTokenCount === undefined ? undefined : u.candidatesTokenCount + (u.thoughtsTokenCount || 0), cached: u.cachedContentTokenCount };
+  } else {
+    const base = rtCHAT[route.provider];
+    if (!base) throw new Error('unknown_provider');
+    const r = await http(base + '/chat/completions', { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env[rtKEY[route.provider]] },
+      body: JSON.stringify({ model: route.model, messages, [route.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: maxOut }) });
+    if (!r.ok) throw rtFail(r.status);
+    const d = await r.json();
+    text = d.choices?.[0]?.message?.content;
+    usage = { in: d.usage?.prompt_tokens, out: d.usage?.completion_tokens };
+  }
+  text = String(text || '').trim().slice(0, 12000);
+  if (!text) throw new Error('empty_output');
+  const est = (s) => Math.ceil(s.length / 3);
+  return { text, in: usage.in ?? est(messages.map((m) => m.content).join('')), out: usage.out ?? est(text), cached: usage.cached || 0 };
+}
+
+/** Jerin hanyoyin da suke da key: masu lafiya da farko, masu lamba daya ana rarraba musu aiki. */
+async function rtList(env, service, primary) {
+  const rows = await all(env.DB, 'SELECT r.*,h.down_until FROM ai_routes r LEFT JOIN ai_health h ON h.route=r.provider||\':\'||r.model WHERE r.service=? AND r.enabled=1', service);
+  if (primary) {
+    const h = await one(env.DB, 'SELECT down_until FROM ai_health WHERE route=?', rtName(primary));
+    rows.push({ ...primary, sort: 0, down_until: h?.down_until });
+  }
+  const now = Math.floor(Date.now() / 1000), seen = new Set();
+  return rows.filter((r) => env[rtKEY[r.provider]] && rtCAN(service).includes(r.provider))
+    .map((r) => ({ ...r, down: (r.down_until || 0) > now, spin: Math.random() }))
+    .sort((a, b) => a.down - b.down || a.sort - b.sort || a.spin - b.spin)
+    .filter((r) => !seen.has(rtName(r)) && seen.add(rtName(r)));
+}
+
+/** A gwada har guda uku. Wanda ya gaza ana ajiye shi a gefe na dan lokaci. */
+async function rtTry(env, list, fn) {
+  let last = new Error('tool_unavailable');
+  for (const route of list.slice(0, 3)) {
+    try {
+      const out = await fn(route);
+      if (route.down_until) await run(env.DB, 'DELETE FROM ai_health WHERE route=?', rtName(route));
+      return { out, route };
+    } catch (e) {
+      last = e; console.error(rtName(route), e);
+      const wait = /busy|no_funds/.test(e.message) ? 900 : 120;
+      await run(env.DB, 'INSERT OR REPLACE INTO ai_health(route,down_until,last_error) VALUES(?,?,?)', rtName(route), Math.floor(Date.now() / 1000) + wait, String(e.message).slice(0, 80));
+    }
+  }
+  throw last;
+}
+
+/** Hanyoyin da iyakar kudin rana za ta iya biya. */
+async function rtAffordable(db, list, count = 1) {
+  if (!list.some((r) => r.cost_micro)) return list;
+  const r = await one(db, "SELECT (SELECT value FROM app_settings WHERE key='spend_daily_usd_cents') cap, (SELECT spent FROM ai_budget WHERE day=date('now') AND kind='all') spent");
+  const left = Number(r.cap || 0) * 10000 - (r.spent || 0);
+  return list.filter((x) => !x.cost_micro || x.cost_micro * count <= left);
+}
+
+/** Daidaita kudin da aka ajiye da wanda aka kashe da gaske. */
+async function rtSettle(env, jobId, reserved, actual, provider, trial) {
+  const list = [env.DB.prepare('UPDATE ai_usage SET cost_micro=?,provider=? WHERE job_id=?').bind(actual, provider, jobId)];
+  if (actual !== reserved) list.push(env.DB.prepare("UPDATE ai_budget SET spent=MIN(cap,MAX(0,spent+?)) WHERE day=date('now') AND (kind='all' OR (kind='trial' AND ?))").bind(actual - reserved, trial ? 1 : 0));
+  await env.DB.batch(list);
+}
+
+// ---- Hoto, bidiyo da waka ta fal.ai / Together ----
+const rtFalHost = (u, host) => { const x = new URL(u); if (x.protocol !== 'https:' || x.hostname !== host) throw new Error('bad_output'); return x.href; };
+
+async function rtFal(env, path, body) {
+  const r = await rtHttp(env)(path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(40000), headers: { authorization: 'Key ' + env.FAL_KEY, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw rtFail(r.status);
+  return r.json();
+}
+async function rtFalSubmit(env, model, input) {
+  const d = await rtFal(env, 'https://queue.fal.run/' + model, input);
+  return 'fal:' + JSON.stringify([rtFalHost(d.status_url, 'queue.fal.run'), rtFalHost(d.response_url, 'queue.fal.run')]);
+}
+/** null = bai gama ba. {error} = ya kasa. {url} = sakamako. */
+async function rtFalPoll(env, ref) {
+  const [status, result] = JSON.parse(ref.slice(4));
+  if ((await rtFal(env, rtFalHost(status, 'queue.fal.run'))).status !== 'COMPLETED') return null;
+  let d;
+  try { d = await rtFal(env, rtFalHost(result, 'queue.fal.run')); } catch (e) { return /_(4\d\d)$/.test(e.message) ? { error: true } : null; }
+  const url = d.video?.url || d.audio?.url || d.audio_file?.url || d.images?.[0]?.url || d.image?.url;
+  return url ? { url } : { error: true };
+}
+const rtOutputHost = (u) => u.protocol === 'https:' && ['replicate.delivery', 'fal.media'].some((h) => u.hostname === h || u.hostname.endsWith('.' + h))
+  || u.protocol === 'https:' && u.hostname === 'storage.googleapis.com' && u.pathname.startsWith('/falserverless/');
+
+/** Hoto daya (bytes) daga Together ko fal, ana jiran sakamako kai tsaye. */
+async function rtImage(env, route, prompt, width, height) {
+  if (route.provider === 'together') {
+    const r = await rtHttp(env)('https://api.together.xyz/v1/images/generations', { method: 'POST', signal: AbortSignal.timeout(40000), headers: { authorization: 'Bearer ' + env.TOGETHER_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: route.model, prompt, width, height, steps: 4, n: 1, response_format: 'base64' }) });
+    if (!r.ok) throw rtFail(r.status);
+    const b64 = (await r.json()).data?.[0]?.b64_json;
+    if (!b64) throw new Error('empty_output');
+    return Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : new Uint8Array(await (await fetch('data:application/octet-stream;base64,' + b64)).arrayBuffer());
+  }
+  const d = await rtFal(env, 'https://fal.run/' + route.model, { prompt, image_size: { width, height } });
+  const url = new URL(d.images?.[0]?.url || 'http://invalid');
+  if (!rtOutputHost(url)) throw new Error('bad_output');
+  const r = await rtHttp(env)(url.href);
+  if (!r.ok) throw new Error('download_failed');
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes.length > 10 * 1048576) throw new Error('bad_output');
+  return bytes;
+}
+
+// ---- Admin ----
+async function rtAdmin(env, b, method, id, act) {
+  const db = env.DB;
+  if (method === 'GET') {
+    const now = Math.floor(Date.now() / 1000);
+    const rows = await all(db, 'SELECT r.*,h.down_until,h.last_error FROM ai_routes r LEFT JOIN ai_health h ON h.route=r.provider||\':\'||r.model ORDER BY r.service,r.sort,r.id');
+    const services = ['chat:free', 'chat:standard', 'chat:premium', ...(await all(db, 'SELECT slug FROM ai_services ORDER BY slug')).map((s) => s.slug)];
+    return { services: services.map((s) => ({ id: s, providers: rtCAN(s) })), keys: Object.fromEntries(Object.entries(rtKEY).map(([p, k]) => [p, !!env[k]])),
+      routes: rows.map((r) => ({ ...r, cost_usd: r.cost_micro / 1e6, usd_in: r.usd_in / 1e6, usd_out: r.usd_out / 1e6, key_ok: !!env[rtKEY[r.provider]], down: (r.down_until || 0) > now ? r.last_error : null })) };
+  }
+  const route = id && id !== 'new' ? await one(db, 'SELECT * FROM ai_routes WHERE id=?', Number(id)) : null;
+  if (id !== 'new' && !route) throw new HttpError(404, 'not_found');
+  if (act === 'delete') { await run(db, 'DELETE FROM ai_routes WHERE id=?', route.id); return { ok: true }; }
+  if (act === 'toggle') { await run(db, 'UPDATE ai_routes SET enabled=? WHERE id=?', b.enabled ? 1 : 0, route.id); await run(db, 'DELETE FROM ai_health WHERE route=?', rtName(route)); return { ok: true }; }
+  if (act === 'test') {
+    if (!rtCAN('text-content-ai').includes(route.provider) || !(route.service.startsWith('chat:') || route.service === 'text-content-ai')) return { ok: false, error: 'only_text_can_be_tested' };
+    if (!env[rtKEY[route.provider]]) return { ok: false, error: 'missing_key' };
+    const start = Date.now();
+    try { const r = await rtText(env, route, [{ role: 'system', content: 'Reply briefly.' }, { role: 'user', content: 'Say hello in Hausa.' }], 300); await run(db, 'DELETE FROM ai_health WHERE route=?', rtName(route)); return { ok: true, ms: Date.now() - start, reply: r.text.slice(0, 200) }; }
+    catch (e) { return { ok: false, error: String(e.message).slice(0, 120) }; }
+  }
+  const service = route?.service || String(b.service || ''), provider = String(b.provider || ''), model = String(b.model || '').trim(), extra = String(b.extra || '{}').trim();
+  const usd = (v, max) => { const n = Math.round(Number(v || 0) * 1e6); if (!Number.isFinite(n) || n < 0 || n > max * 1e6) throw new HttpError(400, 'invalid_number'); return n; };
+  const known = /^chat:(free|standard|premium)$/.test(service) || await one(db, 'SELECT 1 x FROM ai_services WHERE slug=?', service);
+  if (!known || !rtCAN(service).includes(provider)) throw new HttpError(400, 'invalid_choice');
+  if (!/^[@A-Za-z0-9._:/-]{3,120}$/.test(model) || model.includes('..') || model.includes('//')) throw new HttpError(400, 'invalid_model');
+  try { if (extra.length > 1000 || Object.getPrototypeOf(JSON.parse(extra)) !== Object.prototype) throw 0; } catch { throw new HttpError(400, 'invalid_json'); }
+  const v = { sort: Math.min(Math.max(Math.round(Number(b.sort) || 10), 0), 99), enabled: Number(b.enabled) ? 1 : 0, provider, model, cost_micro: usd(b.cost_usd, 100), usd_in: usd(b.usd_in, 1000), usd_out: usd(b.usd_out, 1000), extra };
+  if (service === 'chat:free' && (v.usd_in || v.usd_out || v.cost_micro || (rtPAID.includes(provider)))) throw new HttpError(400, 'free_tier_must_be_free');
+  if (rtPAID.includes(provider) && (service.startsWith('chat:') ? !v.usd_in || !v.usd_out : !v.cost_micro)) throw new HttpError(400, 'cost_required');
+  try {
+    if (route) await run(db, `UPDATE ai_routes SET ${Object.keys(v).map((k) => k + '=?')} WHERE id=?`, ...Object.values(v), route.id);
+    else await run(db, `INSERT INTO ai_routes(service,${Object.keys(v)}) VALUES(?,${Object.keys(v).map(() => '?')})`, service, ...Object.values(v));
+  } catch { throw new HttpError(409, 'already_exists'); }
+  return { ok: true };
+}
+
 // ===== services =====
 
 // ---- AI Services: On/Off, gwajin new user, iyakar kashe kudi, providers ----
@@ -1407,7 +1665,7 @@ const svSPEC = {
   'ai-video-creator': { kind: 'video', min: 3, aspects: ['9:16', '16:9'], styles: ['Cinematic', 'Cartoon', 'Advert', 'Realistic'] },
   'motion-poster': { kind: 'video', min: 0, needsImage: 'image', aspects: [], styles: ['Gentle movement', 'Zoom in', 'Glowing lights'] },
 };
-const svKEYS = { gemini: 'GEMINI_API_KEY', replicate: 'REPLICATE_API_TOKEN', workers: 'AI' };
+const svKEYS = rtKEY;
 const svFetch = (env) => env.FETCH || fetch;
 const svRow = (db, slug) => one(db, 'SELECT * FROM ai_services WHERE slug=?', slug);
 
@@ -1455,9 +1713,12 @@ async function svChargeStatements(env, userId, jobId, from, price, svc, label) {
   return out;
 }
 
-const svReady = (env, s) => !!s?.enabled && !!env[svKEYS[s.provider]];
+// Akwai aiki idan babban provider ko wani na madadi yana da key
+const svReady = (env, s, routes) => !!s?.enabled && (!!env[svKEYS[s.provider]] || routes.some((r) => r.service === s.slug && env[svKEYS[r.provider]] && rtCAN(s.slug).includes(r.provider)));
+const svRoutes = (db) => all(db, 'SELECT service,provider FROM ai_routes WHERE enabled=1');
 async function svAvailable(env) {
-  return Object.fromEntries((await all(env.DB, 'SELECT slug,enabled,provider FROM ai_services')).map((s) => [s.slug, svReady(env, s)]));
+  const routes = await svRoutes(env.DB);
+  return Object.fromEntries((await all(env.DB, 'SELECT slug,enabled,provider FROM ai_services')).map((s) => [s.slug, svReady(env, s, routes)]));
 }
 const svEnabled = async (db, slug) => !!(await svRow(db, slug))?.enabled;
 const svImageService = (db) => svRow(db, 'ai-image-creator');
@@ -1468,7 +1729,7 @@ async function svInfo(env, user, slug) {
   if (!tool?.is_visible) throw new HttpError(404, 'not_found');
   const a = await one(env.DB, 'SELECT balance,premium FROM credit_accounts WHERE user_id=?', user.id);
   const history = await all(env.DB, 'SELECT j.*,u.result FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.user_id=? AND j.tool_slug=? ORDER BY j.created_at DESC,j.rowid DESC LIMIT 8', user.id, slug);
-  return json({ slug, title: tool.title, description: tool.description, available: tool.status === 'live' && svReady(env, s), price: s.price, credits: (a?.balance ?? 0) + (a?.premium ?? 0),
+  return json({ slug, title: tool.title, description: tool.description, available: tool.status === 'live' && svReady(env, s, await svRoutes(env.DB)), price: s.price, credits: (a?.balance ?? 0) + (a?.premium ?? 0),
     trial: s.trial ? await svTrial(env, user.id) : 0, kind: spec.kind, needs_image: !!spec.needsImage, min: spec.min, aspects: spec.aspects, styles: spec.styles,
     history: await Promise.all(history.map((j) => jobView(env, j))) });
 }
@@ -1491,15 +1752,8 @@ async function svEnglish(env, text) {
   } catch (e) { console.error(e); return text; }
 }
 
-async function svText(env, svc, prompt, style, language) {
-  const r = await svFetch(env)(`https://generativelanguage.googleapis.com/v1beta/models/${svc.model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: `You are a content writer. Write a ${style || 'short piece'} in ${language}. Refuse illegal, sexual, hateful or deceptive requests. Plain text only. Follow every detail of the request exactly (topic, names, length, tone, format) and do not invent facts such as prices, dates or phone numbers.` }] },
-      contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1500, ...JSON.parse(svc.extra || '{}') } }) });
-  if (!r.ok) throw new Error(r.status === 429 ? 'provider_busy' : 'provider_error');
-  const text = (await r.json()).candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-  if (!text) throw new Error('empty_output');
-  return text.slice(0, 8000);
-}
+// Kowane provider na rubutu yana karbar umarni iri daya
+const svText = (env, route, prompt, style, language) => rtText(env, route, [{ role: 'system', content: `You are a content writer. Write a ${style || 'short piece'} in ${language}. Refuse illegal, sexual, hateful or deceptive requests. Plain text only. Follow every detail of the request exactly (topic, names, length, tone, format) and do not invent facts such as prices, dates or phone numbers.` }, { role: 'user', content: prompt }], 1500, JSON.parse(route.extra || '{}'));
 
 const svReplicate = async (env, path, body) => {
   const r = await svFetch(env)('https://api.replicate.com/v1/' + path, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + env.REPLICATE_API_TOKEN, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
@@ -1517,7 +1771,9 @@ async function svGenerate(env, user, request) {
   const again = await one(env.DB, 'SELECT j.*,u.result FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.user_id=? AND j.idempotency_key=?', user.id, key);
   if (again) return json(await jobView(env, again));
   const svc = await svRow(env.DB, slug), tool = await one(env.DB, 'SELECT title,status,is_visible FROM ai_tools WHERE slug=?', slug);
-  if (!tool?.is_visible || tool.status !== 'live' || !svReady(env, svc)) throw new HttpError(409, 'tool_unavailable');
+  if (!tool?.is_visible || tool.status !== 'live' || !svc?.enabled) throw new HttpError(409, 'tool_unavailable');
+  let routes = await rtList(env, slug, { provider: svc.provider, model: svc.model, cost_micro: svc.cost_micro, extra: svc.extra });
+  if (!routes.length) throw new HttpError(409, 'tool_unavailable');
   const prompt = String(s.prompt || '').trim();
   if (prompt.length < spec.min || prompt.length > 1500) throw new HttpError(400, 'invalid_prompt');
   if (prompt) await checkText(env, user, prompt);
@@ -1533,7 +1789,16 @@ async function svGenerate(env, user, request) {
   }
   if (Number(s.expected_cost) !== svc.price) throw new HttpError(409, 'price_changed');
   if (await one(env.DB, "SELECT 1 x FROM generation_jobs WHERE user_id=? AND status='processing'", user.id)) throw new HttpError(409, 'job_in_progress');
-  const from = await svSource(env, user.id, svc, svc.price);
+  routes = await rtAffordable(env.DB, routes);
+  if (!routes.length) throw new HttpError(503, 'daily_limit');
+  // a ajiye mafi tsadar kudin da zai iya faruwa, sannan a daidaita
+  let bill = { ...svc, cost_micro: Math.max(...routes.map((r) => r.cost_micro)) }, from;
+  try { from = await svSource(env, user.id, bill, svc.price); }
+  catch (e) {
+    routes = routes.filter((r) => !r.cost_micro);
+    if (e.code !== 'daily_limit' && e.message !== 'daily_limit' || !routes.length) throw e;
+    bill = { ...svc, cost_micro: 0 }; from = await svSource(env, user.id, bill, svc.price);
+  }
   const style = spec.styles.includes(s.style) ? s.style : spec.styles[0] || '';
   const aspect = spec.aspects.includes(s.aspect) ? s.aspect : spec.aspects[0] || '';
   const language = ['English', 'Hausa', 'Yoruba', 'Igbo', 'French', 'Arabic'].includes(s.language) ? s.language : 'English';
@@ -1542,25 +1807,29 @@ async function svGenerate(env, user, request) {
   try {
     await env.DB.batch([
       env.DB.prepare('INSERT INTO generation_jobs(id,user_id,tool_slug,model_id,idempotency_key,title,settings,cost) VALUES(?,?,?,0,?,?,?,?)').bind(job.id, user.id, slug, key, (prompt || tool.title).slice(0, 60), JSON.stringify(settings), svc.price),
-      ...await svChargeStatements(env, user.id, job.id, from, svc.price, svc, tool.title),
+      ...await svChargeStatements(env, user.id, job.id, from, svc.price, bill, tool.title),
     ]);
   } catch { throw new HttpError(409, 'could_not_reserve'); }
 
   try {
-    if (svc.provider === 'gemini') {
-      const text = await svText(env, svc, prompt, style, language);
-      await env.DB.batch([env.DB.prepare('UPDATE ai_usage SET result=? WHERE job_id=?').bind(text, job.id), env.DB.prepare("UPDATE generation_jobs SET status='completed' WHERE id=? AND status='processing'").bind(job.id)]);
+    let done;
+    if (spec.kind === 'text') {
+      const { out, route } = await rtTry(env, routes, (r) => svText(env, r, prompt, style, language));
+      done = route;
+      await env.DB.batch([env.DB.prepare('UPDATE ai_usage SET result=? WHERE job_id=?').bind(out.text.slice(0, 8000), job.id), env.DB.prepare("UPDATE generation_jobs SET status='completed' WHERE id=? AND status='processing'").bind(job.id)]);
     } else {
       const full = [(await svEnglish(env, prompt)) || 'subtle natural movement', style && `Style: ${style}`].filter(Boolean).join('. ');
-      const input = { prompt: slug === 'logo-creator' ? `Professional logo design on a plain background. ${full}` : slug === 'flyer-designer' ? `Print ready flyer with clear readable text. ${full}` : slug === 'photo-editor' ? await svEnglish(env, prompt) : full,
-        ...(aspect && { aspect_ratio: aspect }), ...(spec.kind === 'video' && { resolution: '480p' }), ...(image && { [spec.needsImage]: image }), ...JSON.parse(svc.extra || '{}') };
-      const p = await svReplicate(env, `models/${svc.model}/predictions`, { input });
-      await run(env.DB, 'UPDATE ai_usage SET provider_ref=? WHERE job_id=?', String(p.id), job.id);
+      const text = slug === 'logo-creator' ? `Professional logo design on a plain background. ${full}` : slug === 'flyer-designer' ? `Print ready flyer with clear readable text. ${full}` : slug === 'photo-editor' ? await svEnglish(env, prompt) : full;
+      const input = (r) => ({ prompt: text, ...(aspect && { aspect_ratio: aspect }), ...(spec.kind === 'video' && { resolution: '480p' }), ...(image && { [r.provider === 'fal' ? 'image_url' : spec.needsImage]: image }), ...JSON.parse(r.extra || '{}') });
+      const { out, route } = await rtTry(env, routes, async (r) => (r.provider === 'fal' ? rtFalSubmit(env, r.model, input(r)) : String((await svReplicate(env, `models/${r.model}/predictions`, { input: input(r) })).id)));
+      done = route;
+      await run(env.DB, 'UPDATE ai_usage SET provider_ref=? WHERE job_id=?', out, job.id);
     }
+    await rtSettle(env, job.id, bill.cost_micro, done.cost_micro, done.provider, from.trial);
   } catch (e) {
     console.error(e);
     // ba a karbi aikin ba: a dawo da kudin iyakar rana ma
-    if (svc.cost_micro) await run(env.DB, `UPDATE ai_budget SET spent=MAX(0,spent-?) WHERE day=date('now') AND (kind='all' OR (kind='trial' AND ?))`, svc.cost_micro, from.trial ? 1 : 0);
+    if (bill.cost_micro) await run(env.DB, `UPDATE ai_budget SET spent=MAX(0,spent-?) WHERE day=date('now') AND (kind='all' OR (kind='trial' AND ?))`, bill.cost_micro, from.trial ? 1 : 0);
     await refund(env, job, String(e.message).slice(0, 60));
   }
   return json(await jobView(env, await one(env.DB, 'SELECT j.*,u.result FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.id=?', job.id)), 201);
@@ -1571,17 +1840,27 @@ const svMIME = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 
 /** A duba aikin Replicate, a ajiye sakamakon idan ya kammala. Ana kiran wannan daga app da cron. */
 async function svPoll(env, job) {
   const u = await one(env.DB, 'SELECT * FROM ai_usage WHERE job_id=?', job.id);
-  if (!u?.provider_ref || !env.REPLICATE_API_TOKEN) return;
+  const fal = u?.provider_ref?.startsWith('fal:');
+  if (!u?.provider_ref || !(fal ? env.FAL_KEY : env.REPLICATE_API_TOKEN)) return;
   const now = Math.floor(Date.now() / 1000);
   // mutum daya ne kawai yake sarrafa aiki a lokaci guda
   if (!(await run(env.DB, 'UPDATE ai_usage SET claimed=? WHERE job_id=? AND claimed<?', now, job.id, now - 60)).meta.changes) return;
   let keep = false;
   try {
-    const p = await svReplicate(env, 'predictions/' + encodeURIComponent(u.provider_ref));
-    if (p.status === 'failed' || p.status === 'canceled') return await refund(env, job, 'generation_failed');
-    if (p.status !== 'succeeded') return;
-    const url = new URL([].concat(p.output)[0]);
-    if (url.protocol !== 'https:' || !(url.hostname === 'replicate.delivery' || url.hostname.endsWith('.replicate.delivery'))) return await refund(env, job, 'bad_output');
+    let output;
+    if (fal) {
+      const p = await rtFalPoll(env, u.provider_ref);
+      if (!p) return;
+      if (p.error) return await refund(env, job, 'generation_failed');
+      output = p.url;
+    } else {
+      const p = await svReplicate(env, 'predictions/' + encodeURIComponent(u.provider_ref));
+      if (p.status === 'failed' || p.status === 'canceled') return await refund(env, job, 'generation_failed');
+      if (p.status !== 'succeeded') return;
+      output = [].concat(p.output)[0];
+    }
+    const url = new URL(output);
+    if (!rtOutputHost(url)) return await refund(env, job, 'bad_output');
     const r = await svFetch(env)(url.href);
     if (!r.ok) throw new Error('download_failed');
     const ext = url.pathname.split('.').pop();
@@ -1940,12 +2219,12 @@ async function marketAdmin(env, b, method, kind, id, act) {
   } else if (kind === 'delete' && id) {
     await db.batch(['DELETE FROM listing_packages WHERE listing_id=?', 'DELETE FROM listing_info WHERE listing_id=?', 'DELETE FROM listings WHERE id=?'].map((q) => db.prepare(q).bind(id)));
   } else if (kind === 'order') {
-    const o = await one(db, `SELECT o.user_id,o.title,o.charge_id,u.telegram_id,${mkStatus} status FROM shop_orders s JOIN star_orders o ON o.id=s.order_id JOIN users u ON u.id=o.user_id LEFT JOIN order_state t ON t.order_id=o.id WHERE s.order_id=? AND o.status='paid'`, id);
+    const o = await one(db, `SELECT o.user_id,o.title,o.stars,o.charge_id,u.telegram_id,${mkStatus} status FROM shop_orders s JOIN star_orders o ON o.id=s.order_id JOIN users u ON u.id=o.user_id LEFT JOIN order_state t ON t.order_id=o.id WHERE s.order_id=? AND o.status='paid'`, id);
     if (!o || o.status === 'completed' && act !== 'cancel') throw new HttpError(404, 'not_found');
     if (act === 'processing') await run(db, "INSERT INTO order_state(order_id,status) VALUES(?,'processing') ON CONFLICT(order_id) DO UPDATE SET status='processing'", id);
     else if (act === 'completed') await mkComplete(db, id, o.user_id, o.title);
     else if (act === 'cancel') {
-      await stCall(env, 'refundStarPayment', { user_id: o.telegram_id, telegram_payment_charge_id: o.charge_id });
+      await stReturn(env, o, o.telegram_id);
       await db.batch([db.prepare("UPDATE star_orders SET status='refunded' WHERE id=?").bind(id),
         db.prepare("INSERT INTO order_state(order_id,status) VALUES(?,'cancelled') ON CONFLICT(order_id) DO UPDATE SET status='cancelled'").bind(id),
         db.prepare('INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)').bind(o.user_id, 'Order cancelled', `${o.title} was cancelled and your Stars were returned.`)]);
@@ -2008,39 +2287,16 @@ async function gamesAdmin(env, b, method, id, act) {
 // ===== chat =====
 
 // ---- AI Chat: gateway mai providers da yawa, caji kafin kira, lissafin tokens, dawowa idan ya kasa ----
-const chKEY = { workers: 'AI', gemini: 'GEMINI_API_KEY', groq: 'GROQ_API_KEY' };
+const chKEY = rtKEY;
 const chSYSTEM = 'You are GOLDENNOVA AI, a helpful assistant for writing, coding, study and research. Reply in the language the user writes in. Be concise. You cannot open links, files or other accounts. Refuse illegal, sexual, hateful or deceptive requests.';
 const chTiers = (db) => all(db, 'SELECT * FROM ai_tiers ORDER BY sort');
-const chReady = (env, t) => !!t?.enabled && !!env[chKEY[t.provider]];
+// Free tier: hanyoyi marasa kudi kawai
+const chList = async (env, t) => (await rtList(env, 'chat:' + t.tier, { provider: t.provider, model: t.model, usd_in: t.usd_in, usd_out: t.usd_out })).filter((r) => t.price > 0 || (!r.usd_in && !r.usd_out));
 const chEst = (text) => Math.ceil(String(text).length / 3);
 const chCost = (t, inTok, outTok) => Math.ceil((inTok * t.usd_in + outTok * t.usd_out) / 1e6); // micro-USD
 
 // Kowane provider yana mayar da: rubutu da tokens
-async function chCall(env, t, messages) {
-  const signal = AbortSignal.timeout(30000), http = env.FETCH || fetch;
-  let text, usage = {};
-  if (t.provider === 'workers') {
-    const r = await env.AI.run(t.model, { messages, max_tokens: t.max_out });
-    text = r?.choices?.[0]?.message?.content ?? r?.response ?? r?.output_text ?? r?.output?.filter((o) => o.type === 'message').flatMap((o) => o.content || []).map((c) => c.text || '').join('');
-    usage = { in: r?.usage?.prompt_tokens ?? r?.usage?.input_tokens, out: r?.usage?.completion_tokens ?? r?.usage?.output_tokens };
-  } else if (t.provider === 'gemini') {
-    const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(t.model)}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: messages[0].content }] }, contents: messages.slice(1).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), generationConfig: { maxOutputTokens: t.max_out } }) });
-    if (!r.ok) throw new Error(r.status === 429 ? 'provider_busy' : 'provider_error_' + r.status);
-    const d = await r.json(), u = d.usageMetadata || {};
-    text = d.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || '').join('');
-    usage = { in: u.promptTokenCount, out: u.candidatesTokenCount === undefined ? undefined : u.candidatesTokenCount + (u.thoughtsTokenCount || 0), cached: u.cachedContentTokenCount };
-  } else {
-    const r = await http('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.GROQ_API_KEY }, body: JSON.stringify({ model: t.model, messages, max_tokens: t.max_out }) });
-    if (!r.ok) throw new Error(r.status === 429 ? 'provider_busy' : 'provider_error_' + r.status);
-    const d = await r.json();
-    text = d.choices?.[0]?.message?.content;
-    usage = { in: d.usage?.prompt_tokens, out: d.usage?.completion_tokens };
-  }
-  text = String(text || '').trim().slice(0, 12000);
-  if (!text) throw new Error('empty_output');
-  return { text, in: usage.in ?? chEst(messages.map((m) => m.content).join('')), out: usage.out ?? chEst(text), cached: usage.cached || 0 };
-}
+const chCall = (env, t, messages) => rtText(env, t, messages, t.max_out);
 
 // Dawo da kudi sau daya kawai: kowane sharadi yana duba status='pending'
 async function chRefund(env, u, reason) {
@@ -2061,8 +2317,10 @@ async function chState(env, user) {
   const db = env.DB, tiers = await chTiers(db);
   const used = await all(db, "SELECT tier,COUNT(*) n FROM chat_usage WHERE user_id=? AND day=date('now') AND status<>'failed' GROUP BY tier", user.id);
   const a = await one(db, 'SELECT balance,premium FROM credit_accounts WHERE user_id=?', user.id);
+  const ready = {};
+  for (const t of tiers.filter((x) => x.enabled)) ready[t.tier] = (await chList(env, t)).length > 0;
   return {
-    tiers: tiers.filter((t) => t.enabled).map((t) => ({ tier: t.tier, price: t.price, ready: chReady(env, t), left: Math.max(t.daily_limit - (used.find((x) => x.tier === t.tier)?.n || 0), 0) })),
+    tiers: tiers.filter((t) => t.enabled).map((t) => ({ tier: t.tier, price: t.price, ready: ready[t.tier], left: Math.max(t.daily_limit - (used.find((x) => x.tier === t.tier)?.n || 0), 0) })),
     credits: (a?.balance ?? 0) + (a?.premium ?? 0), trial: await svTrial(env, user.id),
     sources: (await cnState(env, 'u:' + user.id)).filter((p) => p.connected && p.on && p.provider !== 'gmail').map((p) => ({ provider: p.provider, name: p.name })),
   };
@@ -2076,7 +2334,8 @@ async function chSend(env, user, body) {
   if (again) return json({ conv_id: again.conv_id, duplicate: true });
   if (!text || text.length > 4000) throw new HttpError(400, 'invalid_prompt');
   const t = await one(db, 'SELECT * FROM ai_tiers WHERE tier=?', String(body.tier || ''));
-  if (!chReady(env, t)) throw new HttpError(409, 'tool_unavailable');
+  const routes = t?.enabled ? await chList(env, t) : [];
+  if (!routes.length) throw new HttpError(409, 'tool_unavailable');
   if (Number(body.expected_price) !== t.price) throw new HttpError(409, 'price_changed');
   await checkText(env, user, text);
   // tsofaffin buqatu da suka makale: a dawo da kudinsu
@@ -2103,7 +2362,8 @@ async function chSend(env, user, body) {
   const messages = [{ role: 'system', content: chSYSTEM }, ...context, { role: 'user', content: text + extra }];
 
   // Mafi girman kudin da zai iya kashewa: shi ake ajiyewa a iyakar rana kafin kira
-  const reserve = chCost(t, chEst(messages.map((m) => m.content).join('')) + 200, t.max_out);
+  const most = chEst(messages.map((m) => m.content).join('')) + 200;
+  const reserve = Math.max(...routes.map((r) => chCost(r, most, t.max_out)));
   let from = { kind: 'free' }, charge = [];
   if (t.price > 0) {
     const svc = { trial: t.trial, cost_micro: reserve, provider: t.provider };
@@ -2120,20 +2380,20 @@ async function chSend(env, user, body) {
   usage.day = (await one(db, 'SELECT day FROM chat_usage WHERE id=?', id)).day;
 
   const start = Date.now();
-  let out;
-  try { out = await chCall(env, t, messages); }
+  let out, used;
+  try { ({ out, route: used } = await rtTry(env, routes, (r) => rtText(env, r, messages, t.max_out))); }
   catch (e) {
     console.error(e);
     await chRefund(env, usage, String(e.message).slice(0, 80));
     throw new HttpError(502, e.message === 'provider_busy' ? 'provider_busy' : 'provider_error');
   }
-  const cost = chCost(t, out.in, out.out);
+  const cost = chCost(used, out.in, out.out);
   const list = [
     conv ? db.prepare('UPDATE chat_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(convId)
       : db.prepare('INSERT INTO chat_conversations(id,user_id,title) VALUES(?,?,?)').bind(convId, user.id, text.slice(0, 60)),
     db.prepare("INSERT INTO chat_messages(conv_id,role,content) VALUES(?,'user',?)").bind(convId, shown),
     db.prepare("INSERT INTO chat_messages(conv_id,role,content) VALUES(?,'assistant',?)").bind(convId, out.text),
-    db.prepare("UPDATE chat_usage SET status='done',cost_micro=?,in_tokens=?,out_tokens=?,cached_tokens=?,ms=? WHERE id=?").bind(cost, out.in, out.out, out.cached, Date.now() - start, id),
+    db.prepare("UPDATE chat_usage SET status='done',cost_micro=?,in_tokens=?,out_tokens=?,cached_tokens=?,ms=?,provider=?,model=? WHERE id=?").bind(cost, out.in, out.out, out.cached, Date.now() - start, used.provider, used.model, id),
   ];
   // Daidaita iyakar rana da ainihin kudin da aka kashe
   if (reserve) list.push(db.prepare("UPDATE ai_budget SET spent=MIN(cap,MAX(0,spent+?)) WHERE day=? AND (kind='all' OR (kind='trial' AND ?))").bind(cost - reserve, usage.day, from.kind === 'trial' ? 1 : 0),
@@ -2186,9 +2446,9 @@ async function chatAdmin(env, b, method, id, act) {
   }
   const v = { enabled: Number(b.enabled) ? 1 : 0, provider: String(b.provider), model: String(b.model || '').trim(), price: int(b.price, 0, 1000), usd_in: usd(b.usd_in), usd_out: usd(b.usd_out),
     daily_limit: int(b.daily_limit, 1, 10000), max_out: int(b.max_out, 100, 4000), max_context: int(b.max_context, 1000, 40000), trial: Number(b.trial) ? 1 : 0 };
-  if (!chKEY[v.provider] || !/^[@A-Za-z0-9._/-]{3,100}$/.test(v.model)) throw new HttpError(400, 'invalid_choice');
+  if (!rtCAN('chat:x').includes(v.provider) || !/^[@A-Za-z0-9._:/-]{3,100}$/.test(v.model)) throw new HttpError(400, 'invalid_choice');
   if (t.tier === 'free' && (v.provider !== 'workers' || v.price)) throw new HttpError(400, 'free_tier_must_be_free');
-  if (v.provider !== 'workers' && (!v.price || !v.usd_in || !v.usd_out)) throw new HttpError(400, 'price_required');
+  if (t.tier !== 'free' && v.provider !== 'workers' && (!v.price || !v.usd_in || !v.usd_out)) throw new HttpError(400, 'price_required');
   if (v.price === 0) { v.usd_in = 0; v.usd_out = 0; }
   await run(db, `UPDATE ai_tiers SET ${Object.keys(v).map((k) => k + '=?')} WHERE tier=?`, ...Object.values(v), id);
   return { ok: true };
@@ -2836,12 +3096,15 @@ async function generate(env, user, request) {
   const style = STYLES[s.style] ? s.style : 'realistic';
   const negative = p.m.supports_negative ? String(s.negative || '').slice(0, 500) : '';
   const job = { id: crypto.randomUUID(), user_id: user.id, cost: p.cost };
+  // madadin Workers AI idan ya gaza (ba a amfani da su idan an turo hoton tushe)
+  const backup = ref ? [] : await rtAffordable(env.DB, await rtList(env, IMG), p.count);
+  const bill = { ...svc, cost_micro: Math.max(0, ...backup.map((r) => r.cost_micro)) * p.count };
   const settings = { mode: s.mode === 'advanced' ? 'advanced' : 'simple', prompt, style, aspect: p.aspect, quality: p.quality, resolution: p.resolution, count: p.count, model: p.m.label, negative };
   try {
     // Atomic: CHECK(balance>=0) da UNIQUE key suna soke komai idan daya ya kasa
     await env.DB.batch([
       env.DB.prepare('INSERT INTO generation_jobs(id,user_id,tool_slug,model_id,idempotency_key,title,settings,cost) VALUES(?,?,?,?,?,?,?,?)').bind(job.id, user.id, IMG, p.m.id, key, prompt.slice(0, 60), JSON.stringify(settings), p.cost),
-      ...await svChargeStatements(env, user.id, job.id, from, p.cost, svc, 'AI Image Creation'),
+      ...await svChargeStatements(env, user.id, job.id, from, p.cost, bill, 'AI Image Creation'),
     ]);
   } catch { throw new HttpError(409, 'could_not_reserve'); }
 
@@ -2855,13 +3118,25 @@ async function generate(env, user, request) {
       if (negative) input.negative_prompt = negative;
       if (ref) Object.assign(input, { image_b64: toB64(ref), strength: 0.7 });
     }
-    const images = await Promise.all(Array.from({ length: p.count }, () => callModel(env, p.m, input)));
+    let spent = 0, provider = 'workers';
+    const one1 = async () => {
+      try { return await callModel(env, p.m, input); }
+      catch (e) {
+        if (!backup.length) throw e;
+        const { out, route } = await rtTry(env, backup, async (r) => { const b = await rtImage(env, r, input.prompt, Math.round((w * unit) / 16) * 16, Math.round((h * unit) / 16) * 16); if (!sniff(b)) throw new Error('empty_output'); return b; });
+        spent += route.cost_micro; provider = route.provider;
+        return out;
+      }
+    };
+    const images = await Promise.all(Array.from({ length: p.count }, one1));
+    if (bill.cost_micro) await rtSettle(env, job.id, bill.cost_micro, spent, provider, from.trial);
     if (ref) await storeMedia(env, user.id, ref, sniff(ref), 'reference');
     const ids = [];
     for (const bytes of images) ids.push(await storeMedia(env, user.id, bytes, sniff(bytes), `${job.id}-${ids.length + 1}.${sniff(bytes).split('/')[1]}`));
     await run(env.DB, "UPDATE generation_jobs SET status='completed',outputs=? WHERE id=? AND status='processing'", JSON.stringify(ids), job.id);
   } catch (e) {
     console.error(e);
+    if (bill.cost_micro) await run(env.DB, "UPDATE ai_budget SET spent=MAX(0,spent-?) WHERE day=date('now') AND (kind='all' OR (kind='trial' AND ?))", bill.cost_micro, from.trial ? 1 : 0);
     await refund(env, job, 'generation_failed');
   }
   return json(await jobView(env, await one(env.DB, 'SELECT * FROM generation_jobs WHERE id=?', job.id)), 201);
@@ -3371,13 +3646,14 @@ async function starsApi(env, user, request, parts) {
   const [a, id] = parts;
   if (request.method === 'GET' && !a) {
     const c = await one(env.DB, "SELECT (SELECT balance FROM credit_accounts WHERE user_id=?1) standard,(SELECT premium FROM credit_accounts WHERE user_id=?1) premium,(SELECT premium_until FROM memberships WHERE user_id=?1 AND premium_until>datetime('now')) premium_until", user.id);
-    return json({ standard: c.standard || 0, premium: c.premium || 0, premium_until: c.premium_until, packages: await all(env.DB, 'SELECT id,kind,title,credits,days,stars FROM star_packages WHERE is_active=1 ORDER BY stars') });
+    return json({ balance: (await one(env.DB, 'SELECT balance FROM star_wallet WHERE user_id=?', user.id))?.balance || 0, standard: c.standard || 0, premium: c.premium || 0, premium_until: c.premium_until, packages: await all(env.DB, 'SELECT id,kind,title,credits,days,stars FROM star_packages WHERE is_active=1 ORDER BY stars') });
   }
   if (request.method === 'GET' && a === 'order') {
     const o = await one(env.DB, 'SELECT status FROM star_orders WHERE id=? AND user_id=?', id, user.id);
     if (!o) throw new HttpError(404, 'not_found');
     return json(o);
   }
+  if (request.method === 'POST' && a === 'pay') return json(await stPayBalance(env, user, await request.json().catch(() => ({}))));
   if (request.method === 'POST' && a === 'invoice') {
     const b = await request.json().catch(() => ({}));
     const p = await one(env.DB, 'SELECT * FROM star_packages WHERE id=? AND is_active=1', b.package_id);
@@ -3411,15 +3687,8 @@ async function telegramWebhook(env, request) {
   return json({ ok: true });
 }
 
-async function stFulfil(env, telegramId, pay) {
-  if (pay.currency !== 'XTR') return;
-  const charge = pay.telegram_payment_charge_id;
-  const o = await one(env.DB, 'SELECT o.* FROM star_orders o JOIN users u ON u.id=o.user_id WHERE o.id=? AND u.telegram_id=?', pay.invoice_payload, telegramId);
-  if (!o || o.stars !== pay.total_amount) return void (await run(env.DB, 'INSERT INTO error_log(path,message) VALUES(?,?)', 'stars', `unmatched payment ${charge}`));
-  if (o.charge_id === charge) return; // Telegram ya sake turo sako: an riga an bayar
-  // biya na biyu a kan order daya: a mayar da Stars
-  if (o.status !== 'pending') return void (await stCall(env, 'refundStarPayment', { user_id: telegramId, telegram_payment_charge_id: charge }));
-
+// Abin da ake bayarwa idan an biya oda (ta Telegram ko daga balance)
+function stGrant(env, o, charge) {
   const open = "EXISTS(SELECT 1 FROM star_orders WHERE id=? AND status='pending')";
   const list = [];
   if (o.kind === 'membership') {
@@ -3440,6 +3709,50 @@ async function stFulfil(env, telegramId, pay) {
   }
   list.push(env.DB.prepare("UPDATE star_orders SET status='paid',charge_id=?,paid_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(charge, o.id),
     env.DB.prepare('INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)').bind(o.user_id, 'Payment received', `${o.title} is now on your account.`));
+  return list;
+}
+
+// Biya daga Star balance: komai a transaction daya. CHECK(balance>=0) yana hana bashi
+async function stPayBalance(env, user, b) {
+  const o = await one(env.DB, "SELECT * FROM star_orders WHERE id=? AND user_id=? AND status='pending' AND kind<>'balance' AND created_at>datetime('now','-1 hour')", String(b.order || ''), user.id);
+  if (!o) throw new HttpError(404, 'not_found');
+  if (b.stars !== o.stars) throw new HttpError(409, 'price_changed');
+  const open = "EXISTS(SELECT 1 FROM star_orders WHERE id=? AND status='pending')";
+  try {
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO star_wallet(user_id,balance) VALUES(?,0)').bind(user.id),
+      env.DB.prepare(`INSERT INTO star_moves(user_id,delta,type,ref,note) SELECT ?,?,'spend',?,? WHERE ${open}`).bind(user.id, -o.stars, 'buy:' + o.id, o.title, o.id),
+      env.DB.prepare(`UPDATE star_wallet SET balance=balance-? WHERE user_id=? AND ${open}`).bind(o.stars, user.id, o.id),
+      ...stGrant(env, o, 'BAL:' + o.id),
+    ]);
+  } catch (e) {
+    if (/CHECK/i.test(String(e.message))) throw new HttpError(409, 'insufficient_stars');
+    if (/UNIQUE/i.test(String(e.message))) throw new HttpError(409, 'already_paid');
+    throw e;
+  }
+  if (o.kind === 'product') await mkPaid(env, o.id).catch((e) => console.error(e));
+  return { ok: true };
+}
+
+// Mayar da kudin oda: zuwa balance idan daga balance aka biya, in ba haka ba zuwa Telegram
+async function stReturn(env, o, telegramId) {
+  if (!String(o.charge_id).startsWith('BAL:')) return stCall(env, 'refundStarPayment', { user_id: telegramId, telegram_payment_charge_id: o.charge_id });
+  await env.DB.batch([ // ref UNIQUE: sau daya kawai
+    env.DB.prepare("INSERT INTO star_moves(user_id,delta,type,ref,note) VALUES(?,?,'refund',?,'Order refunded to balance')").bind(o.user_id, o.stars, 'ret:' + o.charge_id.slice(4)),
+    env.DB.prepare('UPDATE star_wallet SET balance=balance+? WHERE user_id=?').bind(o.stars, o.user_id),
+  ]);
+}
+
+async function stFulfil(env, telegramId, pay) {
+  if (pay.currency !== 'XTR') return;
+  const charge = pay.telegram_payment_charge_id;
+  const o = await one(env.DB, 'SELECT o.* FROM star_orders o JOIN users u ON u.id=o.user_id WHERE o.id=? AND u.telegram_id=?', pay.invoice_payload, telegramId);
+  if (!o || o.stars !== pay.total_amount) return void (await run(env.DB, 'INSERT INTO error_log(path,message) VALUES(?,?)', 'stars', `unmatched payment ${charge}`));
+  if (o.charge_id === charge) return; // Telegram ya sake turo sako: an riga an bayar
+  // biya na biyu a kan order daya: a mayar da Stars
+  if (o.status !== 'pending') return void (await stCall(env, 'refundStarPayment', { user_id: telegramId, telegram_payment_charge_id: charge }));
+
+  const list = stGrant(env, o, charge);
   await env.DB.batch(list); // idan ya kasa, Telegram zai sake turawa
   if (o.kind === 'product') await mkPaid(env, o.id).catch((e) => console.error(e));
   const after = await one(env.DB, 'SELECT charge_id FROM star_orders WHERE id=?', o.id);
@@ -3507,7 +3820,7 @@ async function starsAdmin(env, request, b, parts) {
         db.prepare("INSERT INTO star_moves(user_id,delta,type,ref,note) VALUES(?,?,'withdraw_refund',?,'Deposit returned to Telegram')").bind(o.user_id, -o.stars, 'back:' + o.id)]);
       return { ok: true };
     }
-    await stCall(env, 'refundStarPayment', { user_id: o.telegram_id, telegram_payment_charge_id: o.charge_id });
+    await stReturn(env, o, o.telegram_id);
     const col = o.kind === 'premium' ? 'premium' : 'balance';
     await db.batch(o.kind === 'product' ? [db.prepare("UPDATE star_orders SET status='refunded' WHERE id=?").bind(o.id)] : [
       o.kind === 'membership' ? db.prepare("UPDATE memberships SET premium_until=datetime(premium_until,'-'||?||' days') WHERE user_id=?").bind(o.days, o.user_id)
@@ -3527,7 +3840,7 @@ const cPLACEMENTS = ['home_top', 'home_between', 'home_featured', 'explore', 'ex
 const cSTATUS = { submit: ['draft', 'rejected'], review: ['submitted'], approve: ['submitted', 'under_review'], reject: ['submitted', 'under_review'], pause: ['approved'], resume: ['paused'], end: ['approved', 'paused'], archive: ['draft', 'rejected', 'completed'] };
 const cNEXT = { submit: 'submitted', review: 'under_review', approve: 'approved', reject: 'rejected', pause: 'paused', resume: 'approved', end: 'completed', archive: 'archived' };
 const cBool = ['maintenance', 'registrations', 'ai_paused', 'withdrawals_paused', 'device_lock'];
-const cSETTINGS = { app_name: 40, tagline: 80, support_contact: 120, website: 200, terms: 4000, privacy: 4000, maintenance_message: 200, join_mode: 10, join_channel_id: 40, join_channel_url: 200, blocked_words: 2000, welcome_message: 1000, logo_media: 40, maintenance: 3, registrations: 3, ai_paused: 3, withdrawals_paused: 3, device_lock: 3 };
+const cSETTINGS = { app_name: 40, tagline: 80, support_contact: 120, website: 200, terms: 4000, privacy: 4000, maintenance_message: 200, join_mode: 10, join_channel_id: 40, join_channel_url: 200, blocked_words: 2000, welcome_message: 1000, logo_media: 40, maintenance: 3, registrations: 3, ai_paused: 3, withdrawals_paused: 3, device_lock: 3, money_wallet: 3, bot_messages: 3 };
 
 const cStr = (v, max, min = 0) => { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new HttpError(400, 'invalid_text'); return s; };
 const cInt = (v, min, max) => { const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, 'invalid_number'); return n; };
@@ -3842,6 +4155,12 @@ async function control(env, user, request, parts) {
     return json(r);
   }
 
+  if (a === 'providers') {
+    if (!owner) throw new HttpError(403, 'main_admin_only');
+    const out = await rtAdmin(env, b, m, id, act);
+    if (m === 'POST' && act !== 'test') await log('ai_provider.' + (act || 'save'), id);
+    return json(out);
+  }
   if (a === 'ai-services') {
     need('ai');
     const r = await svAdmin(env, b, m, id, act);
@@ -3976,11 +4295,12 @@ async function control(env, user, request, parts) {
 
   if (a === 'system') {
     need('system');
+    if (m === 'POST' && id === 'db-backup') { if (!owner) throw new HttpError(403, 'main_admin_only'); const r = await dbBackup(env, 8, true).catch(() => { throw new HttpError(502, 'backup_failed'); }); await log('backup.database', ''); return json(r); }
     if (m === 'POST') { if (id !== 'bot-test') throw new HttpError(404, 'not_found'); const join = await setting(db, 'join_channel_id'); return json({ backup: await testChannel(env, await setting(db, 'backup_chat_id')), join: join ? await testChannel(env, join) : { ok: false, reason: 'channel_not_configured' } }); }
     let r2 = 'Error';
     try { await env.MEDIA.get('health'); r2 = 'Connected'; } catch {}
     return json({ worker: 'Responding', d1: 'Connected', r2, ai: env.AI ? 'Configured' : 'Not Configured', bot: env.BOT_TOKEN ? 'Token stored as secret' : 'Not Configured', payments: env.FLW_SECRET_KEY ? 'Configured' : 'Awaiting Credentials', queues: 'Not used (Cron)',
-      backup: { enabled: await setting(db, 'backup_enabled'), chat_id: await setting(db, 'backup_chat_id') }, jobs: await all(db, "SELECT media_id,status,attempts,last_error,updated_at FROM media_backup_jobs ORDER BY updated_at DESC LIMIT 15"),
+      dbBackup: JSON.parse((await setting(db, 'db_backup')) || '{}').done || null, backup: { enabled: await setting(db, 'backup_enabled'), chat_id: await setting(db, 'backup_chat_id') }, jobs: await all(db, "SELECT media_id,status,attempts,last_error,updated_at FROM media_backup_jobs ORDER BY updated_at DESC LIMIT 15"),
       errors: await all(db, 'SELECT path,message,created_at FROM error_log ORDER BY id DESC LIMIT 20') });
   }
 
@@ -4141,14 +4461,15 @@ async function admin(request, env, user, parts) {
 // ===== index =====
 
 // Babu cron (free plan yana da iyakar 5): idan an bude app, ana yin aikin baya daya a kowane minti 5
-const TASKS = [sweepJobs, reconcile, processJobs];
+const TASKS = [sweepJobs, reconcile, processJobs, dbBackup];
 async function tick(env) {
   const slot = Math.floor(Date.now() / 300000);
   await run(env.DB, "INSERT OR IGNORE INTO app_settings(key,value) VALUES('tick','0')");
   if (!(await run(env.DB, "UPDATE app_settings SET value=?1 WHERE key='tick' AND CAST(value AS INTEGER)<CAST(?1 AS INTEGER)", String(slot))).meta.changes) return;
   await sendDue(env);
   await bsRenew(env);
-  await TASKS[slot % 3](env);
+  await pushNotices(env);
+  await TASKS[slot % TASKS.length](env);
 }
 
 export default {
@@ -4160,7 +4481,7 @@ export default {
       if (pathname === '/api/version') {
         const page = await env.ASSETS?.fetch(new Request(new URL('/', request.url))).then((r) => r.text()).catch(() => '');
         const app = page?.match(/name="gn-version" content="([^"]+)"/)?.[1] || 'old';
-        return json({ worker: '1.2.0', index_html: app, ok: app === '1.2.0' });
+        return json({ worker: '1.3.0', index_html: app, ok: app === '1.3.0' });
       }
       await ensureSchema(env.DB);
       env = await kyEnv(env);
@@ -4171,7 +4492,7 @@ export default {
       if (parts[0] === 'webhooks' && parts[1] === 'telegram' && request.method === 'POST') return await telegramWebhook(env, request);
       if (parts[0] === 'statement' && request.method === 'GET') return await statementDownload(env, new URL(request.url));
       if (parts[0] === 'pay' && parts[1] === 'return') return new Response('<meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;text-align:center;padding:60px 20px"><h2>Payment submitted</h2><p>Return to GOLDENNOVA in Telegram. Your wallet updates after we verify the payment.</p>', { headers: { 'content-type': 'text/html' } });
-      await rateLimit(env.DB, `ip:${request.headers.get('cf-connecting-ip') || 'local'}`, 300);
+      rateLight(`ip:${request.headers.get('cf-connecting-ip') || 'local'}`, 300);
       if (parts[0] === 'oauth' && parts[1] === 'callback' && request.method === 'GET') return await cnCallback(env, new URL(request.url));
       if (parts[0] === 'privacy' && request.method === 'GET') return await cnPrivacy(env);
       if (parts[0] === 'config' && request.method === 'GET') {
@@ -4182,7 +4503,8 @@ export default {
       if (parts[0] === 'report' && request.method === 'GET') return await reportDownload(env, new URL(request.url));
       if (parts[0] === 'device-request' && request.method === 'POST') return await deviceRequest(request, env);
       const user = await authenticate(request, env);
-      await rateLimit(env.DB, `u:${user.id}`, 120);
+      if (request.method === 'POST') ctx?.waitUntil(pushNotices(env).catch((e) => console.error(e)));
+      rateLight(`u:${user.id}`, 120);
       await gate(env, user, parts, request.method);
       if (parts[0] === 'stars') { if (request.method === 'POST') await rateLimit(env.DB, `st:${user.id}`, 10); return await starsApi(env, user, request, parts.slice(1)); }
       if (parts[0] === 'studio') return await studioApi(env, user, request, parts.slice(1));
@@ -4190,7 +4512,7 @@ export default {
       if (parts[0] === 'flag') return await flagApi(env, user, request);
       if (parts[0] === 'ads') return await adsApi(env, user, request, parts.slice(1));
       if (parts[0] === 'admin' && parts[1] === 'control') return await control(env, user, request, parts.slice(2));
-      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.2.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
+      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.3.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
       if (parts[0] === 'explore' && request.method === 'GET') return json(await exploreData(env, new URL(request.url).searchParams.get('filter') || 'all'));
       if (parts[0] === 'search') { await rateLimit(env.DB, `s:${user.id}`, 60); return await searchApi(env, user, request, parts[1]); }
       if (parts[0] === 'events' && request.method === 'POST') return await track(env, user, request);
