@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="gn-version" content="1.4.0">
+<meta name="gn-version" content="1.5.0">
 <title>GOLDENNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -113,6 +113,8 @@ textarea,#f input:not([type=file]),#f select{display:block;width:100%;margin:0;f
 .ch-info{opacity:.7;font-size:13px;margin:0 0 6px}#ch-log{display:flex;flex-direction:column;gap:8px;margin:12px 0}.ch-msg{white-space:pre-wrap;word-break:break-word;padding:10px 13px;border-radius:16px;max-width:88%;background:var(--card,#fff);user-select:text}.ch-msg.user{align-self:flex-end;background:#10146b;color:#fff}.ch-cost{opacity:.6;font-size:11px}#ch-form{display:flex;gap:8px;align-items:flex-end}#ch-form textarea{flex:1;min-width:0;font:inherit;border:1px solid #cfd2f5;border-radius:14px;padding:10px}#ch-tiers .chip.on{background:#10146b;color:#fff}.ch-old{display:block;width:100%;text-align:left;margin:6px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #aa-log{display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto;margin-bottom:8px}#aa-log .assistant{background:#eef0ff}.aa-src{display:inline-block;margin:4px 10px 4px 0;font-size:13px}#aa-out{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:40vh;overflow:auto;user-select:text}
 #app label.aa-src{display:inline-flex;align-items:center;gap:6px;width:auto;margin:4px 14px 4px 0}#app label.aa-src input{width:18px;height:18px;margin:0;flex:none}
+
+.tp-list{display:flex;gap:10px;overflow-x:auto;padding:4px 0 10px}.tp{flex:0 0 92px;border:2px solid var(--line,var(--line,#dfe1ff));border-radius:12px;background:var(--card,#fff);padding:4px;color:inherit}.tp.on{border-color:#6c4cf1}.tp img,.tp span{display:flex;align-items:center;justify-content:center;width:80px;height:80px;object-fit:cover;border-radius:8px;font-size:28px}.tp small{display:block;margin-top:4px;line-height:1.2}.tp-big{width:100%;max-height:320px;object-fit:contain;border-radius:12px}#sv-own[hidden],#sv-free[hidden],#sv-opt[hidden],#sv-off[hidden]{display:none}
 
 .balance{display:grid;grid-template-columns:34% 1fr;gap:6px 8px;align-items:center;border-radius:22px;border:2px solid var(--gold);padding:14px 12px;color:#fff;background:linear-gradient(120deg,#1736d6,#2a1fc0 50%,#6d1fe0);box-shadow:0 8px 22px #2a12b844}
 .balance>img{width:100%;-webkit-mask-image:radial-gradient(closest-side,#000 70%,transparent);mask-image:radial-gradient(closest-side,#000 70%,transparent)}
@@ -274,6 +276,7 @@ async function apiOnce(path, opts = {}) {
   } finally { clearTimeout(t); }
 }
 const MESSAGES = {
+  fill_all_fields: 'Fill in every box.', template_unavailable: 'This template was removed. Choose another.',
   content_not_allowed: 'This text breaks our rules. Please change it.', content_removed: 'This post was removed by our team and cannot be published again.', rules_required: 'Please accept the rules first.',
   registrations_closed: 'New registrations are closed for now.', feature_restricted: 'This feature is restricted on your account. Contact support.', module_unavailable: 'This module is temporarily unavailable.', module_not_in_country: 'This module is not available in your country.',
   auth_required: 'Open GOLDENNOVA from the Telegram bot to sign in.', invalid_auth: 'We could not verify your Telegram account.',
@@ -316,7 +319,7 @@ function renderHome() {
     <button class="plain" data-route="/profile" aria-label="Profile">${avatar(u)}</button></header>
     <div class="welcome"><h1>${greeting()}, <span>${esc(u.first_name)}!</span> 👋</h1><p>Discover, create, learn and grow with GOLDENNOVA.</p></div>
     <div class="so-links"><button class="pill" data-route="/studio">🏗 Build Studio</button><button class="pill" data-route="/chat">💬 AI Chat</button><button class="pill" data-route="/community">🌍 Community</button><button class="pill" data-route="/games">🎮 Games</button><button class="pill" data-route="/category/marketplace">🛍 Marketplace</button><button class="pill" data-route="/connections">🔗 Connections</button>${data.is_admin ? '<button class="pill" data-route="/admin">⚙️ Admin</button>' : ''}</div>
-    <small class="so-ver">v1.4.0${data.version && data.version !== '1.4.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
+    <small class="so-ver">v1.5.0${data.version && data.version !== '1.5.0' ? ' · ⚠️ worker.js is ' + esc(data.version) : ''}</small>
     ${data.sections.map((k) => SECTIONS[k]?.(data) || '').join('')}`;
   hbHome();
   app.querySelectorAll('.avatar img').forEach((i) => (i.onerror = () => i.remove()));
@@ -721,23 +724,53 @@ async function imageCreator(route) {
   paint();
 }
 // ---- Wuraren aiki na sauran kayan AI (back arrow kawai) ----
+// Zana hoton template: bango, hoton mai amfani, sannan rubutu
+async function tpStamp(j, t, photo) {
+  const load = async (src) => createImageBitmap(typeof src === 'string' ? await (await fetch(src)).blob() : src);
+  const bg = await load(j.images[0]), k = Math.min(1, 1200 / Math.max(bg.width, bg.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bg.width * k), height: Math.round(bg.height * k) });
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  g.drawImage(bg, 0, 0, w, h);
+  if (photo) {
+    const p = await load(photo), size = w * 0.5, s = Math.min(p.width, p.height);
+    const y = t.position === 'top' ? h * 0.42 : h * 0.18;
+    g.save(); g.beginPath(); g.roundRect((w - size) / 2, y, size, size, size * 0.08); g.clip();
+    g.drawImage(p, (p.width - s) / 2, (p.height - s) / 2, s, s, (w - size) / 2, y, size, size); g.restore();
+  }
+  const lines = (j.settings.values || []).filter(Boolean), font = Math.round(w / 18), gap = font * 1.4;
+  if (lines.length) {
+    const box = lines.length * gap + font, top = t.position === 'top' ? 0 : t.position === 'middle' ? (h - box) / 2 : h - box;
+    const light = parseInt(t.color.slice(1, 3), 16) * 0.3 + parseInt(t.color.slice(3, 5), 16) * 0.59 + parseInt(t.color.slice(5), 16) * 0.11 > 128;
+    g.fillStyle = light ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.6)'; g.fillRect(0, top, w, box);
+    g.fillStyle = t.color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((text, i) => { g.font = `${i ? 600 : 800} ${i ? font : Math.round(font * 1.25)}px system-ui, sans-serif`; g.fillText(text, w / 2, top + font / 2 + gap * (i + 0.5), w * 0.92); });
+  }
+  let blob;
+  for (const q of [0.9, 0.75, 0.55]) { blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', q)); if (blob.size <= 1048576) break; }
+  const f = new FormData(); f.set('job_id', j.id); f.set('file', blob, 'design.jpg');
+  await api('tools/stamp', { method: 'POST', body: f, timeout: 90000 });
+}
+
 async function serviceTool(route, slug) {
   app.innerHTML = header(TOOL_NAMES[slug] || 'AI Tool') + skeleton;
   let info;
   try { info = await api('tools/service/' + slug); } catch (e) { if (current === route) app.innerHTML = header('AI Tool') + fail(e); return; }
   if (current !== route) return;
   const d = draft || {}; draft = null;
+  const stamped = new Set();
   let image = null, busy = false;
   const select = (name, label, list, value) => (list.length ? `<label for="sv-${name}">${label}</label><select id="sv-${name}" name="${name}">${list.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : '');
   const placeholders = { 'logo-creator': 'Business name and what you sell', 'flyer-designer': 'Write every word the flyer must show: title, date, place, phone', 'photo-editor': 'What should change? e.g. make the background white', 'ai-music-maker': 'What is the song about? Mood and instruments', 'motion-poster': 'How should it move? (optional)', 'text-content-ai': 'What should I write about?' };
   app.innerHTML = header(info.title) + `<p class="meta">${esc(info.description)}</p>
-    ${info.available ? '' : '<div class="announce"><b>Not available right now.</b> This service is switched off by the administrator.</div>'}
+    ${info.templates.length ? `<div class="tp-list"><button type="button" class="tp on" data-tp="0"><span>✏️</span><small>My own</small></button>${info.templates.map((t) => `<button type="button" class="tp" data-tp="${t.id}">${t.image ? `<img src="${esc(t.image)}" alt="" loading="lazy">` : '<span>🧩</span>'}<small>${esc(t.title)}</small></button>`).join('')}</div>` : ''}
+    ${info.available ? '' : '<div class="announce" id="sv-off"><b>Not available right now.</b> This service is switched off by the administrator.</div>'}
     <form id="sv" class="card pf-form" novalidate>
+      <div id="tp-fields"></div><div id="sv-own">
       ${info.needs_image ? '<label class="drop">🖼️ Choose a photo<small id="sv-file">JPG, PNG or WEBP</small><input type="file" accept="image/png,image/jpeg,image/webp" hidden></label>' : ''}
-      <label for="sv-prompt">Describe what you want</label><textarea id="sv-prompt" name="prompt" rows="4" maxlength="1500" placeholder="${esc(placeholders[slug] || 'Describe it in detail')}">${esc(d.prompt || '')}</textarea>
-      ${select('style', 'Style or type', info.styles, d.style)}${select('aspect', 'Shape', info.aspects, d.aspect)}
+      </div><div id="sv-free"><label for="sv-prompt">Describe what you want</label><textarea id="sv-prompt" name="prompt" rows="4" maxlength="1500" placeholder="${esc(placeholders[slug] || 'Describe it in detail')}">${esc(d.prompt || '')}</textarea></div>
+      <div id="sv-opt">${select('style', 'Style or type', info.styles, d.style)}${select('aspect', 'Shape', info.aspects, d.aspect)}</div>
       ${info.kind === 'text' ? select('language', 'Language', ['English', 'Hausa', 'Yoruba', 'Igbo', 'French', 'Arabic'], d.language) + '<small>Do not type private information. The free AI provider may use it to improve its service.</small>' : ''}
-      <p class="cost">Cost: ${info.price} credits · Balance: ${info.credits}${info.trial ? ` · Free trial: ${info.trial}` : ''}</p>
+      <p class="cost">Cost: <b id="sv-price">${info.price}</b> credits · Balance: ${info.credits}${info.trial ? ` · Free trial: ${info.trial}` : ''}</p>
       <button class="pill wide" ${info.available ? '' : 'disabled'}>Create</button></form>
     <div id="out" aria-live="polite"></div>${title('Your recent work')}<div id="hist">${info.history.length ? info.history.map(jobRow).join('') : '<p class="empty">Nothing yet.</p>'}</div>`;
   const f = app.querySelector('#sv'), out = app.querySelector('#out'), say = (t) => (out.innerHTML = `<p class="announce">${esc(t)}</p>`);
@@ -747,7 +780,31 @@ async function serviceTool(route, slug) {
     try { image = await pfShrink(file, 1024); if (image.size > 1048576) image = await pfShrink(file, 768); f.querySelector('#sv-file').textContent = file.name + ' ✓'; }
     catch { image = null; say('That photo could not be read.'); }
   });
+  let tpl = null, extra = null;
+  const pick = (id) => {
+    tpl = info.templates.find((t) => t.id === id) || null; extra = null;
+    app.querySelectorAll('.tp').forEach((b) => b.classList.toggle('on', Number(b.dataset.tp) === (tpl?.id || 0)));
+    f.querySelector('#tp-fields').innerHTML = !tpl ? '' : (tpl.image ? `<img class="tp-big" src="${esc(tpl.image)}" alt="">` : '') + tpl.fields.map((l, i) => `<label>${esc(l)}<input name="tp${i}" maxlength="80"></label>`).join('')
+      + (tpl.photo && tpl.overlay ? '<label class="drop">🖼️ Your photo<small id="tp-file">Tap to choose</small><input type="file" id="tp-photo" accept="image/*" hidden></label>' : '');
+    f.querySelector('#tp-photo')?.addEventListener('change', (e) => { extra = e.target.files[0] || null; if (extra) f.querySelector('#tp-file').textContent = extra.name + ' ✓'; });
+    f.querySelector('#sv-free').hidden = !!tpl;
+    f.querySelector('#sv-own').hidden = tpl?.mode === 'design';
+    f.querySelector('#sv-opt').hidden = tpl?.mode === 'design';
+    const off = app.querySelector('#sv-off'); if (off) off.hidden = tpl?.mode === 'design' && info.enabled;
+    f.querySelector('#sv-price').textContent = tpl ? tpl.price : info.price;
+    f.querySelector('.wide').disabled = !(tpl?.mode === 'design' ? info.enabled : info.available);
+  };
+  app.querySelectorAll('.tp').forEach((b) => (b.onclick = () => pick(Number(b.dataset.tp))));
+  if (d.template) { pick(d.template); (d.values || []).forEach((v, i) => { const x = f.querySelector(`[name=tp${i}]`); if (x) x.value = v; }); }
   const show = (j) => {
+    // Rubutu da hoton mai amfani app ne yake dora su, sannan a ajiye hoton karshe
+    const t = info.templates.find((x) => x.id === j.settings?.template);
+    if (j.status === 'completed' && t?.overlay && j.kind === 'image' && !stamped.has(j.id)) {
+      stamped.add(j.id);
+      out.innerHTML = '<p class="announce">Adding your details…</p>';
+      tpStamp(j, t, extra).then(() => api('creations/' + j.id)).then((n) => current === route && show(n)).catch(() => current === route && show(j));
+      return;
+    }
     out.innerHTML = `<div class="result">${resultHtml(j)}</div>`;
     wireDownloads(out, j);
     if (j.status === 'completed') { const box = document.createElement('div'); out.append(box); publishBox(box, j, () => current === route); }
@@ -761,16 +818,24 @@ async function serviceTool(route, slug) {
   }
   f.onsubmit = async (e) => {
     e.preventDefault();
-    if (busy || !info.available) return;
+    if (busy) return;
     const v = Object.fromEntries(new FormData(f));
-    if ((v.prompt || '').trim().length < info.min) return say('Please describe what you want.');
-    if (info.needs_image && !image) return say(ERRORS.image_required);
-    if (!(await confirmBox(`Use ${info.price} credits?`))) return;
+    const price = tpl ? tpl.price : info.price;
+    if (tpl) {
+      v.template = tpl.id; v.values = tpl.fields.map((_, i) => (v['tp' + i] || '').trim()); v.prompt = '';
+      if (v.values.some((x) => !x)) return say('Fill in every box.');
+      if (tpl.photo && tpl.overlay && !extra) return say(ERRORS.image_required);
+    } else {
+      if (!info.available) return;
+      if ((v.prompt || '').trim().length < info.min) return say('Please describe what you want.');
+    }
+    if (info.needs_image && tpl?.mode !== 'design' && !image) return say(ERRORS.image_required);
+    if (!(await confirmBox(`Use ${price} credits?`))) return;
     busy = true; f.querySelector('.wide').disabled = true;
     out.innerHTML = '<div class="skeleton" role="status"><i class="s2"></i></div><p class="meta">Working on it...</p>';
     try {
       const body = new FormData();
-      body.set('settings', JSON.stringify({ ...v, tool: slug, key: crypto.randomUUID(), expected_cost: info.price }));
+      body.set('settings', JSON.stringify({ ...v, tool: slug, key: crypto.randomUUID(), expected_cost: price }));
       if (image) body.set('image', image, 'photo.jpg');
       const j = await api('tools/run/generate', { method: 'POST', body, timeout: 90000 });
       if (current !== route) return;
@@ -1054,8 +1119,23 @@ async function community(route) {
   app.querySelectorAll('[data-new]').forEach((b) => (b.onclick = async () => {
     box.innerHTML = skeleton;
     try {
-      const list = await api('feed/mine');
-      box.innerHTML = `<div class="card"><b>Choose something you created</b>${list.map((j) => `<button type="button" class="chip" data-route="/creation/${esc(j.id)}">${esc(j.title)}</button>`).join(' ') || '<p class="empty">Nothing new to post. Create something first.</p>'}<p><small>Open it, then press “Publish to Community”. Uploading outside files is not allowed.</small></p><button type="button" class="pill" data-route="/create">✨ Create new</button></div>`;
+      const [list, can] = await Promise.all([api('feed/mine'), api('feed/write')]);
+      box.innerHTML = (can.text ? `<form class="card pf-form" id="hb-write"><b>Write a post</b><textarea name="body" rows="3" maxlength="1000" placeholder="What is new?" required></textarea>${can.picture ? '<label>Picture or MP4 (optional)<input type="file" id="hb-file" accept="image/*,video/mp4"></label>' : ''}<button class="pill wide">Publish</button><p class="msg" role="status"></p></form>` : '') + `<div class="card"><b>Choose something you created</b>${list.map((j) => `<button type="button" class="chip" data-route="/creation/${esc(j.id)}">${esc(j.title)}</button>`).join(' ') || '<p class="empty">Nothing new to post. Create something first.</p>'}<p><small>Open it, then press “Publish to Community”. Uploading outside files is not allowed.</small></p><button type="button" class="pill" data-route="/create">✨ Create new</button></div>`;
+      const form = box.querySelector('#hb-write');
+      if (form) form.onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector('.wide'), msg = form.querySelector('.msg'); if (btn.disabled) return; btn.disabled = true; msg.textContent = 'Publishing…';
+        try {
+          let file = form.querySelector('#hb-file')?.files[0], media_id;
+          if (file) {
+            if (file.type.startsWith('image/')) file = new File([await pfShrink(file, 1200)], 'post.jpg', { type: 'image/jpeg' });
+            const f = new FormData(); f.set('file', file);
+            media_id = (await api('admin/media', { method: 'POST', body: f, timeout: 90000 })).id;
+          }
+          await api('feed/write', { method: 'POST', body: JSON.stringify({ body: form.elements.body.value, media_id }), timeout: 30000 });
+          if (current === route) renderRoute();
+        } catch (err) { msg.textContent = hbWhy(err); btn.disabled = false; }
+      };
     } catch (e) { box.textContent = hbWhy(e); }
   }));
   let tab = 'community';
@@ -2222,7 +2302,7 @@ addEventListener('hashchange', () => { delete app.dataset.ads; });
 
 // ---- Admin Control Center ----
 const axGet = (p) => api('admin/' + p), axPost = (p, b = {}, method = 'POST') => api('admin/' + p, { method, body: JSON.stringify(b), timeout: 30000 });
-const axErr = (e) => ({ cancelled: 'Cancelled.', user_not_found: 'No user with that ID or username.', balance_too_low: 'The balance is lower than that.', reason_required: 'Write a short reason.', already_done: 'This was already done.', invalid_number: 'Check the number.', already_exists: 'That code already exists.', invalid_date: 'Use a date like 2027-01-31.', forbidden: 'You do not have permission for this.', main_admin_only: 'Only the Main Admin can do this.', protected_account: 'Only the Main Admin can change another administrator.', own_account: 'You cannot change your own account.', invalid_destination: 'The destination does not match the destination type.', invalid_status_change: 'That status change is not allowed.', daily_broadcast_limit: 'Daily limit of 10 announcements reached.', original_is_protected: 'The original theme is protected. Save under another name.', rejected_by_database: 'The database rejected those values.' }[e.code] || (e.code ? e.code.replace(/_/g, ' ') : 'Something went wrong.'));
+const axErr = (e) => ({ invalid_destination: 'Write a full web address like https://example.com, or leave the link empty.', invalid_text: 'A name or text is too short or too long.', game_link_required: 'Add the game link.', design_needs_picture: 'Upload the design picture (flyer, logo or photo services only).', prompt_required: 'Write the AI instruction.', invalid_media: 'Upload a picture.', cancelled: 'Cancelled.', user_not_found: 'No user with that ID or username.', balance_too_low: 'The balance is lower than that.', reason_required: 'Write a short reason.', already_done: 'This was already done.', invalid_number: 'Check the number.', already_exists: 'That code already exists.', invalid_date: 'Use a date like 2027-01-31.', forbidden: 'You do not have permission for this.', main_admin_only: 'Only the Main Admin can do this.', protected_account: 'Only the Main Admin can change another administrator.', own_account: 'You cannot change your own account.', invalid_destination: 'The destination does not match the destination type.', invalid_status_change: 'That status change is not allowed.', daily_broadcast_limit: 'Daily limit of 10 announcements reached.', original_is_protected: 'The original theme is protected. Save under another name.', rejected_by_database: 'The database rejected those values.' }[e.code] || (e.code ? e.code.replace(/_/g, ' ') : 'Something went wrong.'));
 const axMoney = (n, c = '') => `${c} ${fmt(n || 0, 2)}`;
 const axOn = (v) => !!Number(v) || v === true;
 const axField = ([name, label, type = 'text', opts], v) => {
@@ -2267,7 +2347,7 @@ const axBtn = (el, text, fn, ask) => { const b = document.createElement('button'
 const axList = (el, items, label, route) => axHtml(el, `<div>${items.map((x) => `<button class="card pf-ticket" data-route="${route(x)}">${label(x)}</button>`).join('') || '<p class="empty">Nothing here yet.</p>'}</div>`);
 
 const AX_QUICK = [['overview', 'Dashboard Overview'], ['users', 'Users & Permissions'], ['theme', 'Themes & Branding'], ['ads', 'Ads Manager'], ['modules', 'Modules & Content'], ['finance', 'Wallet & Finance'], ['ai', 'AI Management'], ['support', 'Support & Issues'], ['system', 'Cloudflare & Backup'], ['security', 'Security & Audit Logs']];
-const AX_MORE = [['gifts', '🎁 Balance, Gifts & Discount'], ['providers', '🔀 AI Providers'], ['studio', '🏗 Build Studio'], ['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Marketplace & Modules'], ['games', 'Games & Competitions'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
+const AX_MORE = [['templates', '🧩 Templates'], ['gifts', '🎁 Balance, Gifts & Discount'], ['providers', '🔀 AI Providers'], ['studio', '🏗 Build Studio'], ['assistant', '🤖 Admin AI'], ['services', 'AI Services (On/Off)'], ['chat', 'AI Chat & Usage'], ['keys', 'API Keys'], ['connections', '🔗 Connections'], ['market', 'Marketplace & Modules'], ['games', 'Games & Competitions'], ['complaints', 'Complaints (Reports)'], ['stars', 'Telegram Stars'], ['content', 'Home & Explore Content'], ['notify', 'Notifications'], ['posts', 'Content Moderation'], ['roles', 'Admin Roles'], ['requests', 'Role & Device Requests'], ['memberships', 'Membership Plans'], ['referrals', 'Referral Rules'], ['settings', 'General Settings & Emergency'], ['reports', 'Reports & Export']];
 const axTitle = (k) => [...AX_QUICK, ...AX_MORE].find((x) => x[0] === k)?.[1] || { user: 'User', ticket: 'Support Ticket', ad: 'Campaign', advertisers: 'Advertisers', search: 'Search', all: 'All Sections' }[k] || 'Admin';
 
 async function adminCenter(route, [page, id]) {
@@ -2290,6 +2370,23 @@ async function adminCenter(route, [page, id]) {
 }
 
 const AX = {
+  async templates(body, id, me, reload) {
+    const d = await axGet('control/templates');
+    const form = [['service', 'Service', 'select', d.services.map((s) => [s, TOOL_NAMES[s] || s])], ['title', 'Template name, e.g. Successful Delivery'], ['image_media', 'Sample or design picture', 'media'],
+      ['mode', 'How it is made', 'select', [['ai', 'AI creates it from your instruction'], ['design', 'Use my picture as the design (no AI cost)']]],
+      ['prompt', 'AI instruction (customers never see it)', 'area'], ['fields', 'What the customer fills in, one per line (max 6)', 'area'],
+      ['photo', 'Customer adds a photo on top (picture designs)', 'check'], ['overlay', 'App writes the text on the picture (AI pictures)', 'check'],
+      ['position', 'Where the text goes', 'select', [['bottom', 'Bottom'], ['middle', 'Middle'], ['top', 'Top']]], ['color', 'Text colour', 'color'],
+      ['price', 'Price in credits (0 = service price)', 'num'], ['is_active', 'ON (customers can see it)', 'check'], ['sort', 'Order (0 first)', 'num']];
+    const save = (rowId) => async (v) => { await axPost('control/templates' + (rowId ? '/' + rowId : ''), v); reload(); };
+    axHtml(body, '<p class="empty">The service must also be ON under AI Services.</p>');
+    axForm(axHtml(body, '<details class="card"><summary>＋ Add template</summary></details>'), form, { service: 'flyer-designer', mode: 'design', overlay: 0, position: 'bottom', color: '#ffffff', price: 0, is_active: 1, sort: 0, fields: 'Business name\nPhone number' }, 'Add', save());
+    for (const t of d.templates) {
+      const x = axHtml(body, `<details class="card"><summary>${esc(t.title)} <em class="st">${t.is_active ? 'ON' : 'OFF'}</em> <small>${esc(TOOL_NAMES[t.service] || t.service)} · used ${t.uses}</small></summary></details>`);
+      axForm(x, form, t, 'Save', save(t.id));
+      axBtn(x, 'Delete', async () => { await axPost(`control/templates/${t.id}/delete`); reload(); }, 'Delete this template?');
+    }
+  },
   providers: (body, id, me, reload) => rtAdminPage(body, id, me, reload),
   studio: (body, id, me, reload) => bsAdmin(body, id, me, reload),
   async market(body, id, me, reload) {
