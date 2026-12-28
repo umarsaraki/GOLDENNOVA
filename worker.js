@@ -213,6 +213,12 @@ const SCHEMA = [
  "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro) VALUES('ai-image-creator',10,0,'together','black-forest-labs/FLUX.1-schnell',3000),('ai-image-creator',20,0,'fal','fal-ai/flux/schnell',4000),('logo-creator',10,0,'fal','fal-ai/recraft/v3/text-to-image',40000),('photo-editor',10,0,'fal','fal-ai/flux-kontext/dev',30000),('flyer-designer',10,0,'fal','fal-ai/ideogram/v3',60000)",
  "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro) VALUES('ai-video-creator',10,0,'fal','alibaba/wan-3.0/text-to-video',250000),('motion-poster',10,0,'fal','alibaba/wan-3.0/image-to-video',250000),('ai-music-maker',10,0,'fal','fal-ai/lyria3',80000),('ai-music-maker',20,0,'fal','fal-ai/ace-step/prompt-to-audio',10000)",
  "CREATE TABLE IF NOT EXISTS gift_codes(code TEXT PRIMARY KEY, stars INTEGER NOT NULL, max_uses INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, expires_at TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "UPDATE ai_services SET provider='fal', model='heygen/heygen-video/text-to-video', cost_micro=100000, extra='{\"duration\":5}' WHERE slug='ai-video-creator' AND NOT EXISTS(SELECT 1 FROM app_settings WHERE key='video_heygen')",
+ "INSERT OR IGNORE INTO app_settings(key,value) VALUES('video_heygen','1')",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro,extra) VALUES('ai-video-creator',5,1,'fal','xai/grok-imagine-video/v1.5/lite/text-to-video',100000,'{\"duration\":5}')",
+ "CREATE TABLE IF NOT EXISTS templates(id INTEGER PRIMARY KEY, service TEXT NOT NULL, title TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'ai', image_media TEXT, prompt TEXT NOT NULL DEFAULT '', fields TEXT NOT NULL DEFAULT '', photo INTEGER NOT NULL DEFAULT 0, overlay INTEGER NOT NULL DEFAULT 0, position TEXT NOT NULL DEFAULT 'bottom', color TEXT NOT NULL DEFAULT '#ffffff', price INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0)",
+ "CREATE TABLE IF NOT EXISTS template_jobs(job_id TEXT PRIMARY KEY, template_id INTEGER NOT NULL, stamped INTEGER NOT NULL DEFAULT 0)",
+ "INSERT OR IGNORE INTO ai_routes(service,sort,enabled,provider,model,cost_micro,extra) VALUES('flyer-designer',-1,1,'fal','meta/muse-image/text-to-image',10000,'{\"output_format\":\"jpeg\"}'),('logo-creator',-1,1,'fal','meta/muse-image/text-to-image',10000,'{\"output_format\":\"jpeg\",\"aspect_ratio\":\"1:1\"}')",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;",
  "CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'immutable'); END;"
 ];
@@ -223,13 +229,13 @@ function ensureSchema(db) {
   if (ready.has(db)) return ready.get(db);
   const run = (async () => {
     const get = (key) => db.prepare('SELECT value FROM app_settings WHERE key=?').bind(key).first().catch(() => null);
-    if ((await get('schema_version'))?.value === '20') return;
-    const at = Number((await get('schema_step_20'))?.value || 0);
+    if ((await get('schema_version'))?.value === '22') return;
+    const at = Number((await get('schema_step_22'))?.value || 0);
     const part = SCHEMA.slice(at, at + STEP).map((s) => db.prepare(s));
     const next = at + STEP;
     part.push(next < SCHEMA.length
-      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_20',?)").bind(String(next))
-      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','20')"));
+      ? db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_step_22',?)").bind(String(next))
+      : db.prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('schema_version','22')"));
     const upgrade = () => Promise.all(["ALTER TABLE credit_accounts ADD COLUMN premium INTEGER NOT NULL DEFAULT 0 CHECK(premium>=0)", "ALTER TABLE credit_ledger ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'"].map((s) => db.prepare(s).run().catch(() => {}))).then(() => addPushed());
     // ALTER ba ya maimaituwa: sau daya kawai. Tsofaffin sanarwa ba a sake tura su
     const addPushed = () => db.prepare('ALTER TABLE notifications ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0').run()
@@ -537,7 +543,7 @@ async function processJobs(env, onlyId = null) {
 async function serve(env, id) {
   // D1 yana karbar UNION guda 5 kacal, don haka ana amfani da OR EXISTS
   const where = ['featured_banners WHERE media_id=?1', 'trending_items WHERE media_id=?1', 'platform_categories WHERE media_id=?1', 'popular_services WHERE media_id=?1', 'ai_tools WHERE media_id=?1',
-    'ad_campaigns WHERE image_media=?1 OR video_media=?1 OR logo_media=?1', "app_settings WHERE key='logo_media' AND value=?1", 'profile_details WHERE avatar_media=?1 OR cover_media=?1', 'listings WHERE image_media=?1', 'listing_info WHERE media_id=?1', 'competitions WHERE image_media=?1',
+    'ad_campaigns WHERE image_media=?1 OR video_media=?1 OR logo_media=?1', "app_settings WHERE key='logo_media' AND value=?1", 'profile_details WHERE avatar_media=?1 OR cover_media=?1', 'listings WHERE image_media=?1', 'listing_info WHERE media_id=?1', 'competitions WHERE image_media=?1', 'templates WHERE image_media=?1',
     "post_media x JOIN posts p ON p.id=x.post_id WHERE x.media_id=?1 AND p.status='published'"];
   const used = (await one(env.DB, `SELECT ${where.map((w) => `EXISTS(SELECT 1 FROM ${w})`).join(' OR ')} x`, id)).x;
   const m = used && await one(env.DB, 'SELECT * FROM media_assets WHERE id=?', id);
@@ -581,7 +587,7 @@ async function pushNotices(env) {
 }
 
 // ---- Backup na bayanan kudi da ayyuka zuwa channel. BA a saka keys, PIN, session ko sakonnin chat ----
-const obTABLES = {
+const obTABLES = { templates: 'id,service,title,mode,image_media,prompt,fields,photo,overlay,position,color,price,is_active,sort,uses', template_jobs: 'job_id,template_id,stamped',
   users: 'id,telegram_id,status,created_at', user_profiles: 'user_id,first_name,last_name,username', app_settings: '*',
   star_wallet: '*', star_moves: '*', star_orders: '*', credit_accounts: '*', credit_ledger: '*', memberships: '*',
   wallet_accounts: '*', wallet_ledger: '*', wallet_transactions: '*', wallet_withdrawals: 'tx_id,payout_ref,reason',
@@ -1655,6 +1661,63 @@ async function rtAdmin(env, b, method, id, act) {
   return { ok: true };
 }
 
+// ===== templates =====
+
+// ---- Templates: admin yana kara samfura, mai amfani ya cika sunansa da hotonsa ----
+const tpSERVICES = ['flyer-designer', 'logo-creator', 'photo-editor', 'motion-poster', 'ai-video-creator', 'ai-music-maker', 'text-content-ai'];
+const tpIMAGE = ['flyer-designer', 'logo-creator', 'photo-editor'];
+const tpFields = (t) => String(t.fields || '').split('\n').map((v) => v.trim()).filter(Boolean).slice(0, 6);
+const tpPublic = (t, price) => ({ id: t.id, title: t.title, mode: t.mode, image: t.image_media ? '/api/media/' + t.image_media : null, fields: tpFields(t), photo: !!t.photo, overlay: !!t.overlay || t.mode === 'design', position: t.position, color: t.color, price: t.price || price });
+
+async function tpList(db, service, price) {
+  return (await all(db, 'SELECT * FROM templates WHERE service=? AND is_active=1 ORDER BY sort,id DESC LIMIT 40', service)).map((t) => tpPublic(t, price));
+}
+
+/** Template da aka zaba: server ne yake hada umarnin AI, ba a tura wa mai amfani ba. */
+async function tpUse(db, service, id, values) {
+  const t = await one(db, 'SELECT * FROM templates WHERE id=? AND service=? AND is_active=1', Number(id) || 0, service);
+  if (!t) throw new HttpError(404, 'template_unavailable');
+  const labels = tpFields(t), list = labels.map((_, i) => String((Array.isArray(values) ? values[i] : '') ?? '').trim().slice(0, 80));
+  if (list.some((v) => !v)) throw new HttpError(400, 'fill_all_fields');
+  const drawn = t.mode === 'design' || (!!t.overlay && tpIMAGE.includes(service));
+  const prompt = [t.prompt, drawn ? 'Do not write any text or letters. Keep the area where text will be placed clean and simple.'
+    : labels.length ? 'Use these details exactly as written: ' + labels.map((l, i) => `${l}: "${list[i]}"`).join(', ') : ''].filter(Boolean).join('. ');
+  return { t, values: list, prompt, text: list.join(' ') };
+}
+
+/** App ne yake rubuta suna da lamba a kan hoton, sannan ya ajiye hoton karshe SAU DAYA. */
+async function tpStamp(env, user, request) {
+  await rateLimit(env.DB, `stamp:${user.id}`, 10);
+  const form = await request.formData().catch(() => null), file = form?.get('file');
+  if (!file || typeof file === 'string' || file.size > 1048576) throw new HttpError(400, 'invalid_file');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new HttpError(415, 'unsupported_type');
+  const job = await one(env.DB, "SELECT j.id FROM generation_jobs j JOIN template_jobs x ON x.job_id=j.id JOIN templates t ON t.id=x.template_id WHERE j.id=? AND j.user_id=? AND j.status='completed' AND x.stamped=0 AND (t.mode='design' OR t.overlay=1)", String(form.get('job_id')), user.id);
+  if (!job || !(await run(env.DB, 'UPDATE template_jobs SET stamped=1 WHERE job_id=? AND stamped=0', job.id)).meta.changes) throw new HttpError(409, 'already_done');
+  const id = await storeMedia(env, user.id, bytes, 'image/jpeg', job.id + '.jpg');
+  await run(env.DB, 'UPDATE generation_jobs SET outputs=? WHERE id=?', JSON.stringify([id]), job.id);
+  return json({ ok: true }, 201);
+}
+
+async function tpAdmin(env, b, method, id, act) {
+  const db = env.DB;
+  if (method === 'GET') return { services: tpSERVICES, templates: await all(db, 'SELECT * FROM templates ORDER BY service,sort,id DESC LIMIT 200') };
+  if (act === 'delete') { await run(db, 'DELETE FROM templates WHERE id=?', Number(id)); return { ok: true }; }
+  const text = (v, max) => String(v ?? '').trim().slice(0, max);
+  const num = (v, max) => { const n = Number(v || 0); if (!Number.isInteger(n) || n < 0 || n > max) throw new HttpError(400, 'invalid_number'); return n; };
+  const service = text(b.service, 40), title = text(b.title, 60), mode = b.mode === 'design' ? 'design' : 'ai', prompt = text(b.prompt, 1000), image = text(b.image_media, 60) || null;
+  if (!tpSERVICES.includes(service) || title.length < 2) throw new HttpError(400, 'invalid_text');
+  if (image && !(await one(db, "SELECT 1 x FROM media_assets WHERE id=? AND mime LIKE 'image/%'", image))) throw new HttpError(400, 'invalid_media');
+  if (mode === 'design' && (!image || !tpIMAGE.includes(service))) throw new HttpError(400, 'design_needs_picture');
+  if (mode === 'ai' && prompt.length < 3) throw new HttpError(400, 'prompt_required');
+  const color = /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : '#ffffff';
+  const v = [service, title, mode, image, prompt, text(b.fields, 300), Number(b.photo) ? 1 : 0, Number(b.overlay) && tpIMAGE.includes(service) ? 1 : 0, ['top', 'middle', 'bottom'].includes(b.position) ? b.position : 'bottom', color, num(b.price, 100000), Number(b.is_active) ? 1 : 0, num(b.sort, 999)];
+  const cols = ['service', 'title', 'mode', 'image_media', 'prompt', 'fields', 'photo', 'overlay', 'position', 'color', 'price', 'is_active', 'sort'];
+  if (Number(id)) await run(db, `UPDATE templates SET ${cols.map((c) => c + '=?')} WHERE id=?`, ...v, Number(id));
+  else await run(db, `INSERT INTO templates(${cols}) VALUES(${cols.map(() => '?')})`, ...v);
+  return { ok: true };
+}
+
 // ===== services =====
 
 // ---- AI Services: On/Off, gwajin new user, iyakar kashe kudi, providers ----
@@ -1732,7 +1795,7 @@ async function svInfo(env, user, slug) {
   const a = await one(env.DB, 'SELECT balance,premium FROM credit_accounts WHERE user_id=?', user.id);
   const history = await all(env.DB, 'SELECT j.*,u.result FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.user_id=? AND j.tool_slug=? ORDER BY j.created_at DESC,j.rowid DESC LIMIT 8', user.id, slug);
   return json({ slug, title: tool.title, description: tool.description, available: tool.status === 'live' && svReady(env, s, await svRoutes(env.DB)), price: s.price, credits: (a?.balance ?? 0) + (a?.premium ?? 0),
-    trial: s.trial ? await svTrial(env, user.id) : 0, kind: spec.kind, needs_image: !!spec.needsImage, min: spec.min, aspects: spec.aspects, styles: spec.styles,
+    trial: s.trial ? await svTrial(env, user.id) : 0, enabled: !!s.enabled && tool.status === 'live', templates: await tpList(env.DB, slug, s.price), kind: spec.kind, needs_image: !!spec.needsImage, min: spec.min, aspects: spec.aspects, styles: spec.styles,
     history: await Promise.all(history.map((j) => jobView(env, j))) });
 }
 
@@ -1747,7 +1810,7 @@ async function svEnglish(env, text) {
   if (!env.AI || !text) return text;
   try {
     const r = await env.AI.run('@cf/openai/gpt-oss-20b', { max_tokens: 900, messages: [
-      { role: 'system', content: 'Rewrite the request as ONE clear English prompt for an image or video generator. The request may be in Hausa or another language. Keep every subject, number, colour, position, style and mood the user asked for. Keep any words that must appear in the picture inside quotes, spelled exactly as given. Do not add new subjects. Reply with the prompt only.' },
+      { role: 'system', content: 'Rewrite the request as ONE clear English prompt for an image or video generator. The request may be in Hausa or another language. Keep every subject, number, colour, position, style and mood the user asked for. Keep any words that must be spoken or must appear in the picture inside quotes, spelled exactly as given in their original language, never translated, and name that language for spoken words. Do not add new subjects. Reply with the prompt only.' },
       { role: 'user', content: text }] });
     const out = String(r?.choices?.[0]?.message?.content ?? r?.response ?? r?.output?.filter((o) => o.type === 'message').flatMap((o) => o.content || []).map((c) => c.text || '').join('') ?? '').trim();
     return out.length >= 3 && out.length <= 2000 ? out : text;
@@ -1774,13 +1837,15 @@ async function svGenerate(env, user, request) {
   if (again) return json(await jobView(env, again));
   const svc = await svRow(env.DB, slug), tool = await one(env.DB, 'SELECT title,status,is_visible FROM ai_tools WHERE slug=?', slug);
   if (!tool?.is_visible || tool.status !== 'live' || !svc?.enabled) throw new HttpError(409, 'tool_unavailable');
-  let routes = await rtList(env, slug, { provider: svc.provider, model: svc.model, cost_micro: svc.cost_micro, extra: svc.extra });
+  const tp = s.template ? await tpUse(env.DB, slug, s.template, s.values) : null, design = tp?.t.mode === 'design';
+  const price = tp?.t.price || svc.price;
+  let routes = design ? [{ provider: 'template', model: 'design', cost_micro: 0 }] : await rtList(env, slug, { provider: svc.provider, model: svc.model, cost_micro: svc.cost_micro, extra: svc.extra });
   if (!routes.length) throw new HttpError(409, 'tool_unavailable');
-  const prompt = String(s.prompt || '').trim();
-  if (prompt.length < spec.min || prompt.length > 1500) throw new HttpError(400, 'invalid_prompt');
-  if (prompt) await checkText(env, user, prompt);
+  const prompt = tp ? tp.prompt : String(s.prompt || '').trim();
+  if (!tp && (prompt.length < spec.min || prompt.length > 1500)) throw new HttpError(400, 'invalid_prompt');
+  if (tp ? tp.text : prompt) await checkText(env, user, tp ? tp.text : prompt);
   let image = null;
-  if (spec.needsImage) {
+  if (spec.needsImage && !design) {
     const file = form.get('image');
     if (!file || typeof file === 'string') throw new HttpError(400, 'image_required');
     if (file.size > 1048576) throw new HttpError(413, 'file_too_large');
@@ -1789,33 +1854,38 @@ async function svGenerate(env, user, request) {
     if (!mime) throw new HttpError(415, 'unsupported_type');
     image = svDataUrl(bytes, mime);
   }
-  if (Number(s.expected_cost) !== svc.price) throw new HttpError(409, 'price_changed');
+  if (Number(s.expected_cost) !== price) throw new HttpError(409, 'price_changed');
   if (await one(env.DB, "SELECT 1 x FROM generation_jobs WHERE user_id=? AND status='processing'", user.id)) throw new HttpError(409, 'job_in_progress');
   routes = await rtAffordable(env.DB, routes);
   if (!routes.length) throw new HttpError(503, 'daily_limit');
   // a ajiye mafi tsadar kudin da zai iya faruwa, sannan a daidaita
   let bill = { ...svc, cost_micro: Math.max(...routes.map((r) => r.cost_micro)) }, from;
-  try { from = await svSource(env, user.id, bill, svc.price); }
+  try { from = await svSource(env, user.id, bill, price); }
   catch (e) {
     routes = routes.filter((r) => !r.cost_micro);
     if (e.code !== 'daily_limit' && e.message !== 'daily_limit' || !routes.length) throw e;
-    bill = { ...svc, cost_micro: 0 }; from = await svSource(env, user.id, bill, svc.price);
+    bill = { ...svc, cost_micro: 0 }; from = await svSource(env, user.id, bill, price);
   }
   const style = spec.styles.includes(s.style) ? s.style : spec.styles[0] || '';
   const aspect = spec.aspects.includes(s.aspect) ? s.aspect : spec.aspects[0] || '';
   const language = ['English', 'Hausa', 'Yoruba', 'Igbo', 'French', 'Arabic'].includes(s.language) ? s.language : 'English';
-  const job = { id: crypto.randomUUID(), user_id: user.id, cost: svc.price };
-  const settings = { kind: spec.kind, prompt, style, aspect, language, model: tool.title };
+  const job = { id: crypto.randomUUID(), user_id: user.id, cost: price };
+  // ba a ajiye boyayyen umarnin template a inda mai amfani zai gani
+  const settings = { kind: spec.kind, prompt: tp ? '' : prompt, style, aspect, language, model: tool.title, ...(tp && { template: tp.t.id, values: tp.values }) };
   try {
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO generation_jobs(id,user_id,tool_slug,model_id,idempotency_key,title,settings,cost) VALUES(?,?,?,0,?,?,?,?)').bind(job.id, user.id, slug, key, (prompt || tool.title).slice(0, 60), JSON.stringify(settings), svc.price),
-      ...await svChargeStatements(env, user.id, job.id, from, svc.price, bill, tool.title),
+      env.DB.prepare('INSERT INTO generation_jobs(id,user_id,tool_slug,model_id,idempotency_key,title,settings,cost) VALUES(?,?,?,0,?,?,?,?)').bind(job.id, user.id, slug, key, (tp?.t.title || prompt || tool.title).slice(0, 60), JSON.stringify(settings), price),
+      ...await svChargeStatements(env, user.id, job.id, from, price, bill, tool.title),
+      ...(tp ? [env.DB.prepare('INSERT INTO template_jobs(job_id,template_id) VALUES(?,?)').bind(job.id, tp.t.id), env.DB.prepare('UPDATE templates SET uses=uses+1 WHERE id=?').bind(tp.t.id)] : []),
     ]);
   } catch { throw new HttpError(409, 'could_not_reserve'); }
 
   try {
     let done;
-    if (spec.kind === 'text') {
+    if (design) {
+      done = routes[0];
+      await run(env.DB, "UPDATE generation_jobs SET status='completed',outputs=? WHERE id=?", JSON.stringify([tp.t.image_media]), job.id);
+    } else if (spec.kind === 'text') {
       const { out, route } = await rtTry(env, routes, (r) => svText(env, r, prompt, style, language));
       done = route;
       await env.DB.batch([env.DB.prepare('UPDATE ai_usage SET result=? WHERE job_id=?').bind(out.text.slice(0, 8000), job.id), env.DB.prepare("UPDATE generation_jobs SET status='completed' WHERE id=? AND status='processing'").bind(job.id)]);
@@ -1903,7 +1973,7 @@ async function svAdmin(env, body, method, id, act) {
   const price = num(body.price, 100000, true), cost = Math.round(num(body.cost_usd, 100) * 1e6), extra = String(body.extra || '{}').trim();
   const model = s.provider === 'workers' ? s.model : String(body.model || '').trim();
   if (!price) throw new HttpError(400, 'invalid_number');
-  if (s.provider === 'replicate' && (!/^[\w.-]+\/[\w.-]+$/.test(model) || !cost)) throw new HttpError(400, !cost ? 'cost_required' : 'invalid_model');
+  if ((s.provider === 'replicate' || s.provider === 'fal') && (!/^[\w.-]+(\/[\w.-]+)+$/.test(model) || !cost)) throw new HttpError(400, !cost ? 'cost_required' : 'invalid_model');
   if (s.provider === 'gemini' && !/^[\w.-]+$/.test(model)) throw new HttpError(400, 'invalid_model');
   try { if (extra.length > 1000 || Object.getPrototypeOf(JSON.parse(extra)) !== Object.prototype) throw 0; } catch { throw new HttpError(400, 'invalid_json'); }
   await run(db, 'UPDATE ai_services SET price=?,cost_micro=?,trial=?,model=?,extra=? WHERE slug=?', price, cost, Number(body.trial) ? 1 : 0, model, extra, id);
@@ -1985,6 +2055,21 @@ async function feedApi(env, user, request, parts) {
   if (m === 'GET' && a === 'mine') {
     // Abubuwan da mai amfani ya kirkira wadanda bai wallafa ba
     return json(await all(db, "SELECT j.id,j.title,j.tool_slug FROM generation_jobs j WHERE j.user_id=? AND j.status='completed' AND NOT EXISTS(SELECT 1 FROM post_media x WHERE x.job_id=j.id) ORDER BY j.created_at DESC LIMIT 20", user.id));
+  }
+  if (a === 'write') {
+    // Main Admin, ko kowa idan admin ya kunna free_posts. Hoto: Main Admin kadai
+    const owner = String(env.SUPER_ADMIN_IDS || '').split(',').map((v) => v.trim()).includes(String(user.telegram_id));
+    const allowed = owner || (await one(db, "SELECT value FROM app_settings WHERE key='free_posts'"))?.value === 'on';
+    if (m === 'GET') return json({ text: allowed, picture: owner });
+    if (!allowed) throw new HttpError(403, 'only_creations');
+    await rateLimit(db, `pub:${user.id}`, 10);
+    const body = await request.json().catch(() => ({})), text = String(body.body || '').trim().slice(0, 1000);
+    const media = owner && body.media_id ? await one(db, "SELECT id,mime FROM media_assets WHERE id=? AND owner_user_id=? AND (mime LIKE 'image/%' OR mime='video/mp4')", String(body.media_id), user.id) : null;
+    if (!text) throw new HttpError(400, 'invalid_text');
+    await checkText(env, user, text);
+    const row = (await run(db, "INSERT INTO posts(user_id,body,status,published_at) VALUES(?,?,'published',CURRENT_TIMESTAMP)", user.id, text)).meta.last_row_id;
+    if (media) await run(db, 'INSERT INTO post_media(post_id,job_id,media_id,kind) VALUES(?,NULL,?,?)', row, media.id, media.mime.split('/')[0]);
+    return json({ post_id: row }, 201);
   }
   const job = async (id) => {
     const j = await one(db, "SELECT j.*,u.result FROM generation_jobs j LEFT JOIN ai_usage u ON u.job_id=j.id WHERE j.id=? AND j.user_id=? AND j.status='completed'", String(id), user.id);
@@ -2188,7 +2273,10 @@ async function marketAdmin(env, b, method, kind, id, act) {
     return { ok: true };
   }
   if (kind === 'listing') {
-    const module = mkText(b.module, 40, 1), tag = mkText(b.tag, 20), link = mkText(b.link, 300);
+    const module = mkText(b.module, 40, 1), tag = mkText(b.tag, 20);
+    let link = mkText(b.link, 300);
+    // "www.example.com" ko "http://" ana gyara shi zuwa https
+    if (link && !/^[a-z][a-z0-9+.-]*:/i.test(link.replace(/^http:/i, '')) || /^http:/i.test(link)) link = 'https://' + link.replace(/^http:\/\//i, '');
     if (!Object.hasOwn(mkTAGS, module) || !mkTAGS[module].includes(tag)) throw new HttpError(400, 'invalid_choice');
     if (link && !mkHttps(link)) throw new HttpError(400, 'invalid_destination');
     if (module === 'games' && !link) throw new HttpError(400, 'game_link_required');
@@ -4290,6 +4378,12 @@ async function control(env, user, request, parts) {
     return json(r);
   }
 
+  if (a === 'templates') {
+    if (!owner) throw new HttpError(403, 'main_admin_only');
+    const r = await tpAdmin(env, b, m, id, act);
+    if (m === 'POST') await log('templates.' + (act || 'save'), String(id || b.title || ''));
+    return json(r);
+  }
   if (a === 'gifts') {
     if (!owner) throw new HttpError(403, 'main_admin_only');
     const r = await gfAdmin(env, b, m, id, act);
@@ -4622,7 +4716,7 @@ export default {
       if (pathname === '/api/version') {
         const page = await env.ASSETS?.fetch(new Request(new URL('/', request.url))).then((r) => r.text()).catch(() => '');
         const app = page?.match(/name="gn-version" content="([^"]+)"/)?.[1] || 'old';
-        return json({ worker: '1.4.0', index_html: app, ok: app === '1.4.0' });
+        return json({ worker: '1.5.0', index_html: app, ok: app === '1.5.0' });
       }
       await ensureSchema(env.DB);
       env = await kyEnv(env);
@@ -4653,7 +4747,7 @@ export default {
       if (parts[0] === 'flag') return await flagApi(env, user, request);
       if (parts[0] === 'ads') return await adsApi(env, user, request, parts.slice(1));
       if (parts[0] === 'admin' && parts[1] === 'control') return await control(env, user, request, parts.slice(2));
-      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.4.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
+      if (parts[0] === 'home' && request.method === 'GET') return json({ ...(await homeData(env, user)), version: '1.5.0', is_admin: await adminFor(env, user).then(() => true, () => false) });
       if (parts[0] === 'explore' && request.method === 'GET') return json(await exploreData(env, new URL(request.url).searchParams.get('filter') || 'all'));
       if (parts[0] === 'search') { await rateLimit(env.DB, `s:${user.id}`, 60); return await searchApi(env, user, request, parts[1]); }
       if (parts[0] === 'events' && request.method === 'POST') return await track(env, user, request);
@@ -4665,6 +4759,7 @@ export default {
         if (request.method === 'POST' && parts[2] === 'generate') { await rateLimit(env.DB, `g:${user.id}`, 10); return await generate(env, user, request); }
       }
       if (parts[0] === 'tools' && parts[1] === 'service' && request.method === 'GET') return await svInfo(env, user, parts[2]);
+      if (parts[0] === 'tools' && parts[1] === 'stamp' && request.method === 'POST') return await tpStamp(env, user, request);
       if (parts[0] === 'tools' && parts[1] === 'run' && parts[2] === 'generate' && request.method === 'POST') { await rateLimit(env.DB, `g:${user.id}`, 10); return await svGenerate(env, user, request); }
       if (parts[0] === 'chat') return await chatApi(env, user, request, parts.slice(1));
       if (parts[0] === 'connect') {

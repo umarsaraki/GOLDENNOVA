@@ -1,4 +1,4 @@
-# GOLDENNOVA 1.4.0: yadda za a saita
+# GOLDENNOVA 1.5.0: yadda za a saita
 
 ## 1. Saka fayiloli (a GitHub repo da Cloudflare yake karanta)
 ```
@@ -14,10 +14,10 @@ Akan GitHub: bude folder `public`, Add file > Upload files, sannan Commit. Cloud
 
 ## 2. Tabbatar sabon ya hau
 Bude a browser: https://goldennova.umarsaraki96.workers.dev/api/version
-Dole ya nuna "ok": true da 1.4.0 a duka biyun.
+Dole ya nuna "ok": true da 1.5.0 a duka biyun.
 - index_html = "old": index.html bai shiga public/ ba.
 - not_found ko auth_required: worker.js bai hau ba (duba Deployments a Cloudflare).
-Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v1.4.0.
+Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga v1.5.0.
 
 ## 3. Saita (sau daya)
 1. Cloudflare > Variables and Secrets: SUPER_ADMIN_IDS, BOT_TOKEN.
@@ -29,6 +29,36 @@ Sai ka rufe Mini App gaba daya, ka sake budewa. A kasan gaisuwa a Home za ka ga 
 7. Admin > Games & Rewards: kyaututtuka da tambayoyi.
 8. Admin > Ads: Create campaign > format popup > hoto > Save > bude shi > Publish now.
    Mutum yana ganin popup sau 3 a rana, da tazarar minti 30. Canza "min gap" idan kana gwaji.
+
+## Sabo a 1.5.0: Templates da gyaran posting
+
+**Templates** (Admin > ☰ > 🧩 Templates > ＋ Add template):
+1. Zaɓi service (misali Flyer Designer), ka saka suna.
+2. Ɗora hoto. Ka zaɓi "Use my picture as the design" (babu kuɗin AI), ko "AI creates it" (ka rubuta umarni).
+3. Rubuta abin da customer zai cika, layi ɗaya kowanne (Business name, Phone number).
+4. Saka farashi, ka bar ON, ka danna Add.
+- Dole service ɗin ya kasance ON a AI Services. Template na hoton da ka ɗora baya bukatar API key.
+- Idan hoton design ne, ka bar wuri a ƙasa (ko sama) babu komai, app zai rubuta a wurin.
+- Free trial (idan yana ON) yana aiki a kan templates ma.
+
+**Gyara:**
+- Job link "www..." yanzu ana gyara shi zuwa https.
+- Community > Post: kai (Main Admin) yanzu za ka iya rubuta post da hoto ko MP4.
+- Customer yana wallafa abin da ya kirkira ne kawai, sai ka kunna "Members may also post typed text".
+- Job: admin ne kadai yake wallafawa (Global Jobs > + Add post).
+
+Flyer da Logo: idan akwai FAL key, ana fara gwada Muse Image (kimanin $0.01), sannan Replicate. Ba a gwada shi da fal na gaskiya ba.
+
+/api/version ya nuna 1.5.0. wrangler.toml bai canza ba.
+
+## Sabo a 1.4.1: bidiyo mai sauti (HeyGen da Grok)
+
+- AI Video Creator yanzu yana amfani da HeyGen Video (daƙiƙa 5, 480p, mai sauti). Idan ya gaza, Grok Imagine Video Lite ne madadinsa. Duka biyun ta fal.ai.
+- Me za ka yi: ka saka kudi a fal.ai, ka saka FAL key a Admin > API Keys, ka kunna AI Video Creator a Admin > AI Services, ka gwada da kanka.
+- Kudin provider: kimanin $0.10 ga kowane bidiyo (duba shafin fal.ai don tabbatarwa). Ka saita farashi yadda za ka samu akalla Stars 15.
+- Iyakar kudin AI ta rana tana farawa a $3 (bidiyo kusan 30 a rana).
+- Kalmomin da kake so a fada ko a rubuta, ka saka su cikin alamar "..." Ba a gwada muryar Hausa ba.
+- wrangler.toml bai canza ba. /api/version ya nuna 1.4.1.
 
 ## Sabo a 1.4.0: balance, giveaway da discount
 
